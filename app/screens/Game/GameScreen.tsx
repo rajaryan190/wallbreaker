@@ -1,0 +1,893 @@
+// apps/wallBreaker/app/screens/Game/GameScreen.tsx
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import {
+  View,
+  StyleSheet,
+  ActivityIndicator,
+  TouchableOpacity,
+  Alert,
+  Modal,
+  Platform,
+  Image,
+} from 'react-native';
+import { Text, Button } from '@expo-monorepo/ui';
+import { useWallBreakerGameState } from '../../hooks/useWallBreakerGameState';
+import { useWallBreakerGameLoop } from '../../hooks/useWallBreakerGameLoop';
+import MainLayout from '../../components/layout/MainLayout';
+import { OwnedGloveData, WallBreakerGameState } from '@expo-monorepo/firebase';
+import { Ionicons } from '@expo/vector-icons';
+import Animated from 'react-native-reanimated'; // Ensure Animated is imported if used for HP bar
+import { Easing } from 'react-native-reanimated'; // Ensure Easing is imported if used
+
+import {
+  getWallByLevel,
+  getGloveById,
+  WallDefinition,
+  GloveTypeDefinition,
+  WALL_DEFINITIONS,
+  GLOVE_TYPE_DEFINITIONS,
+  REPAIR_COST_PER_DURABILITY_POINT,
+  AUTO_CLICKER_PUNCH_BP_REWARD,
+  AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL,
+} from '../../constants';
+import { UpgradesModalContent, GloveSelectModalContent } from '../../components/modals';
+import {
+  NotificationDisplay,
+  AppNotification,
+} from '../../components/notifications';
+
+
+import {
+  PaperSheetsWall, CardboardBoxesWall, FoamPaddingWall, CorkBoardsWall, WoodenWall,
+  PlywoodSheetsWall, DrywallPanelsWall, BrickWall, ConcreteWall, StoneSlabsWall,
+  SteelWall, ReinforcedWall, TitaniumWall, CrystalFormationsWall, LaserShieldedWall,
+  AlienAlloyWall, QuantumMatricesWall, TemporalBarriersWall, BlackHoleCoreWall, ChampionsGateWall,
+} from '../../components/walls';
+
+interface PunchImpactResult {
+  newWallHp: number;
+  newBp: number;
+  newOwnedGloveTypes: { [gloveTypeId: string]: OwnedGloveData };
+  alertInfo?: { title: string; message: string };
+  wallBroken: boolean;
+}
+
+const processGlobalPunchImpact = (
+  currentGameState: WallBreakerGameState,
+  damageDealt: number,
+  isManualPunch: boolean
+): PunchImpactResult => {
+   if (!currentGameState) {
+    console.error("CRITICAL: processGlobalPunchImpact called with undefined currentGameState!");
+    return {
+        newWallHp: 0, newBp: 0,
+        newOwnedGloveTypes: {},
+        alertInfo: { title: "Critical Error", message: "Game state missing in punch processing." },
+        wallBroken: false,
+    } as any;
+  }
+
+  const wallDef = getWallByLevel(currentGameState.currentWallLevel);
+  if (!wallDef) {
+    console.error("Internal Error: Current wall definition not found for level:", currentGameState.currentWallLevel);
+    return {
+      newWallHp: currentGameState.currentWallHp,
+      newBp: currentGameState.bp,
+      newOwnedGloveTypes: currentGameState.ownedGloveTypes,
+      alertInfo: { title: "Error", message: "Internal: Current wall definition not found." },
+      wallBroken: false,
+    } as any;
+  }
+
+  let newWallHp = Math.max(0, currentGameState.currentWallHp - damageDealt);
+  let newBp = currentGameState.bp;
+  let wallBroken = false;
+
+  if (newWallHp === 0) {
+    wallBroken = true;
+  }
+
+  if (newWallHp > 0 || (newWallHp === 0 && currentGameState.currentWallHp > 0) ) {
+    if (isManualPunch) {
+      newBp += 1;
+    } else {
+      newBp += AUTO_CLICKER_PUNCH_BP_REWARD;
+    }
+  }
+
+  return {
+    newWallHp,
+    newBp,
+    newOwnedGloveTypes: currentGameState.ownedGloveTypes,
+    alertInfo: undefined,
+    wallBroken,
+  };
+};
+
+
+interface GameScreenProps {
+  userId: string;
+}
+
+export default function GameScreen({ userId }: GameScreenProps) {
+  const { gameState, loading, setGameState, saveState } = useWallBreakerGameState(userId);
+  const [isUpgradesModalVisible, setUpgradesModalVisible] = useState(false);
+  const [isGloveSelectModalVisible, setGloveSelectModalVisible] = useState(false);
+
+  const [isWallDestroying, setIsWallDestroying] = useState(false);
+  const [currentWallDisplayKey, setCurrentWallDisplayKey] = useState<string>('wall-initial-0');
+
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [notifiedAffordableGloves, setNotifiedAffordableGloves] = useState<Set<string>>(new Set());
+
+
+  const addNotification = useCallback((message: string, type: AppNotification['type'] = 'info', duration?: number, icon?: AppNotification['icon']) => {
+    const id = `${Date.now()}-${Math.random()}`;
+    setNotifications(prev => [{ id, message, type, duration, icon }, ...prev].slice(0, 3));
+  }, []);
+
+  const dismissNotification = useCallback((id: string) => {
+    setNotifications(currentNotifications => currentNotifications.filter(n => n.id !== id));
+  }, []);
+
+
+  useEffect(() => {
+    if (gameState) {
+        setCurrentWallDisplayKey(`wall-${gameState.currentWallLevel}-${Date.now()}`);
+    }
+  }, [gameState?.currentWallLevel]);
+
+
+  const calculateManualPunchDamage = useCallback((): number => {
+    if (!gameState || !gameState.equippedGloveTypeId) return 1;
+    const gloveDef = getGloveById(gameState.equippedGloveTypeId);
+    const playerStats = gameState.ownedGloveTypes[gameState.equippedGloveTypeId];
+    if (!gloveDef || !playerStats) return 1;
+
+    if (playerStats.durability !== undefined && playerStats.durability <= 0) {
+        return 1;
+    }
+
+    let damage = gloveDef.baseDamage;
+    damage += (playerStats.damageUpgrades || 0) * (gloveDef.upgradeDamageStep || 0);
+
+    const critChanceValue = (gloveDef.baseCritChance || 0) + ((playerStats.critChanceUpgrades || 0) * (gloveDef.upgradeCritChanceStep || 0));
+    const critMultiplier = (gloveDef.baseCritMultiplier || 1);
+
+    if (Math.random() < Math.max(0, Math.min(1, critChanceValue))) {
+        damage *= critMultiplier;
+        console.log("CRITICAL HIT!");
+    }
+
+    return Math.max(1, Math.floor(damage));
+  }, [gameState]);
+
+
+  const calculateAutoPunchDamage = useCallback((): number => {
+    if (!gameState || !gameState.equippedGloveTypeId || gameState.autoClickerLevel <= 0) return 0;
+
+    const gloveDef = getGloveById(gameState.equippedGloveTypeId);
+    const playerStats = gameState.ownedGloveTypes[gameState.equippedGloveTypeId];
+    if (!gloveDef || !playerStats ) return 0;
+
+    if (playerStats.durability !== undefined && playerStats.durability <= 0) {
+        return 1;
+    }
+
+    let damage = gloveDef.baseDamage * 0.1;
+
+    const critChanceValue = (gloveDef.baseCritChance || 0) + ((playerStats.critChanceUpgrades || 0) * (gloveDef.upgradeCritChanceStep || 0));
+    const critMultiplier = (gloveDef.baseCritMultiplier || 1);
+    if (Math.random() < Math.max(0, Math.min(1, critChanceValue))) {
+        damage *= critMultiplier;
+        console.log("AUTO CRITICAL HIT!");
+    }
+
+     if (gameState.autoClickerLevel > 0 && (playerStats.durability === undefined || playerStats.durability > 0)) {
+         return Math.max(1, Math.floor(damage));
+     }
+     return 0;
+
+  }, [gameState]);
+
+
+  useWallBreakerGameLoop({
+    gameState,
+    setGameState,
+    processPunchImpactFn: processGlobalPunchImpact,
+    calculateAutoPunchDamageFn: calculateAutoPunchDamage,
+    onAutoPunchWallBreak: () => {
+        if (!isWallDestroying && gameState && gameState.currentWallHp <=0) {
+            setIsWallDestroying(true);
+        }
+    }
+  });
+
+  useEffect(() => {
+    if (!gameState) return;
+
+    GLOVE_TYPE_DEFINITIONS.forEach(gloveDef => {
+      if (gloveDef.cost === 0) return; 
+      const isOwned = !!gameState.ownedGloveTypes[gloveDef.id];
+      if (isOwned || notifiedAffordableGloves.has(gloveDef.id)) return;
+
+      let isConsideredUnlockedForPurchase = false;
+      const unlockingWall = WALL_DEFINITIONS.find(wall => wall.unlocks === gloveDef.id);
+
+      if (unlockingWall) {
+        isConsideredUnlockedForPurchase = gameState.currentWallLevel >= unlockingWall.level;
+      } else {
+        isConsideredUnlockedForPurchase = (gloveDef.id !== 'bare_knuckles' && gloveDef.cost > 0);
+      }
+
+      if (isConsideredUnlockedForPurchase && gameState.bp >= gloveDef.cost) {
+        addNotification(`Can Afford: ${gloveDef.name}! (${gloveDef.cost} BP)`, 'afford', 5000, 'cash-outline');
+        setNotifiedAffordableGloves(prev => new Set(prev).add(gloveDef.id));
+      }
+    });
+  }, [gameState?.bp, gameState?.ownedGloveTypes, gameState?.currentWallLevel, addNotification, notifiedAffordableGloves]);
+
+
+  if (loading || gameState === null) {
+    return <View style={styles.centered}><ActivityIndicator size="large" color="#007aff" /></View>;
+  }
+
+  const currentWallDefinition: WallDefinition | undefined = getWallByLevel(gameState.currentWallLevel);
+  const equippedGloveId = gameState.equippedGloveTypeId;
+  const equippedGlovePlayerStats = equippedGloveId ? gameState.ownedGloveTypes[equippedGloveId] : null;
+  const equippedGloveDefinition: GloveTypeDefinition | undefined = equippedGloveId ? getGloveById(equippedGloveId) : undefined;
+
+
+  const handlePunchWall = () => {
+    if (!currentWallDefinition || !equippedGloveDefinition || !equippedGlovePlayerStats || isWallDestroying) {
+      if (isWallDestroying) console.log("Wall is already destroying, punch ignored.");
+       if (!equippedGloveDefinition || !equippedGlovePlayerStats) {
+            Alert.alert("No Glove Equipped", "Please select a glove first.");
+       } else if (equippedGlovePlayerStats.durability !== undefined && equippedGlovePlayerStats.durability <= 0) {
+             Alert.alert("Glove Broken!", `${equippedGloveDefinition.name} is broken. Repair it or select another glove.`);
+       }
+      return;
+    }
+    if (equippedGlovePlayerStats.durability !== undefined && equippedGlovePlayerStats.durability <= 0) {
+         Alert.alert("Glove Broken!", `${equippedGloveDefinition.name} is broken. Repair it or select another glove.`);
+         return;
+    }
+
+    const damageDealt = calculateManualPunchDamage();
+    let shouldTriggerDestruction = false;
+
+    setGameState(prev => {
+      if (!prev) return null;
+
+      let updatedOwnedGloveTypes = { ...prev.ownedGloveTypes };
+
+      if (prev.equippedGloveTypeId &&
+          updatedOwnedGloveTypes[prev.equippedGloveTypeId] &&
+          updatedOwnedGloveTypes[prev.equippedGloveTypeId].durability !== undefined &&
+          updatedOwnedGloveTypes[prev.equippedGloveTypeId].durability > 0) {
+            updatedOwnedGloveTypes[prev.equippedGloveTypeId].durability = Math.max(0, updatedOwnedGloveTypes[prev.equippedGloveTypeId].durability - 1);
+      }
+
+      const impactResult = processGlobalPunchImpact(
+        { ...prev, ownedGloveTypes: updatedOwnedGloveTypes },
+        damageDealt,
+        true
+      );
+
+      if (impactResult.wallBroken) {
+        shouldTriggerDestruction = true;
+      }
+
+      return {
+        ...prev,
+        currentWallHp: impactResult.newWallHp,
+        bp: impactResult.newBp,
+        ownedGloveTypes: updatedOwnedGloveTypes,
+      };
+    });
+
+    if (shouldTriggerDestruction) {
+        setIsWallDestroying(true);
+    }
+  };
+
+  const handleDestructionAnimationComplete = () => {
+    let bpAfterReward = 0;
+    // --- CORRECTED: Declare variables in the outer scope ---
+    let localUnlockedGloveName: string | null = null;
+    let localUnlockedGloveCost: number | null = null;
+    let localUnlockedGloveId: string | null = null;
+
+
+    setGameState(prev => {
+        if (!prev) return null;
+
+        const wallThatJustBroke = getWallByLevel(prev.currentWallLevel);
+        if (!wallThatJustBroke) {
+            console.error("Error: Wall definition not found for level:", prev.currentWallLevel, "during destruction complete.");
+            return prev;
+        }
+
+        let newBp = prev.bp + wallThatJustBroke.rewardBp;
+        bpAfterReward = newBp; 
+        let newOwnedGloveTypes = { ...prev.ownedGloveTypes };
+        let newAutoClickerLevel = prev.autoClickerLevel;
+        let nextWallLevel = prev.currentWallLevel + 1;
+        let nextWallHp = 0;
+
+        let alertMessages: string[] = [];
+        // No need to declare unlockedGloveName/Cost here again
+
+
+        if (wallThatJustBroke.unlocks) {
+            const unlockedFeatureId = wallThatJustBroke.unlocks;
+            const potentialGloveUnlock = getGloveById(unlockedFeatureId);
+
+            if (potentialGloveUnlock && !newOwnedGloveTypes[unlockedFeatureId]) {
+                const initialGloveData: OwnedGloveData = {
+                    level: 1,
+                    damageUpgrades: 0,
+                    critChanceUpgrades: 0,
+                    ...(potentialGloveUnlock.maxDurability !== undefined && potentialGloveUnlock.maxDurability !== Infinity && { durability: potentialGloveUnlock.maxDurability })
+                 };
+                newOwnedGloveTypes[unlockedFeatureId] = initialGloveData;
+                const unlockMsg = `Unlocked: ${potentialGloveUnlock.name}!`;
+                alertMessages.push(`${unlockMsg} Check the 'Gloves (Equip/Buy)' menu.`);
+                addNotification(unlockMsg, 'unlock', 5000, 'gift-outline');
+                // --- Store in outer scope variables ---
+                localUnlockedGloveName = potentialGloveUnlock.name;
+                localUnlockedGloveCost = potentialGloveUnlock.cost;
+                localUnlockedGloveId = potentialGloveUnlock.id;
+
+
+            } else if (unlockedFeatureId === "shadow_boxer_dummy" && newAutoClickerLevel === 0) {
+                 newAutoClickerLevel = 1;
+                 const autoClickerMsg = `Auto-Clicker Lvl 1 Activated! (${(AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL * newAutoClickerLevel).toFixed(1)} PPS)`;
+                 alertMessages.push(autoClickerMsg);
+                 alertMessages.push("Upgrade it in the 'Upgrades' menu.");
+                 addNotification(autoClickerMsg, 'success', 5000, 'rocket-outline');
+            }
+        }
+
+        const nextWallDefinition = getWallByLevel(nextWallLevel);
+        if (nextWallDefinition) {
+            let startingHp = nextWallDefinition.hp;
+            nextWallHp = startingHp;
+
+            Alert.alert(
+                "Wall Broken!",
+                `The ${wallThatJustBroke.name} crumbles!\nAwarded ${wallThatJustBroke.rewardBp} BP.\n${alertMessages.join("\n")}\nPrepare for ${nextWallDefinition.name}.`
+            );
+        } else {
+            nextWallLevel = prev.currentWallLevel;
+            nextWallHp = 0;
+
+            Alert.alert(
+                "Congratulations!",
+                `The ${wallThatJustBroke.name} is defeated!\nAwarded ${wallThatJustBroke.rewardBp} BP.\n${alertMessages.join("\n")}\nYou've broken all defined walls for now!`
+            );
+        }
+
+        return {
+            ...prev,
+            currentWallHp: nextWallHp,
+            currentWallLevel: nextWallLevel,
+            bp: newBp,
+            ownedGloveTypes: newOwnedGloveTypes,
+            autoClickerLevel: newAutoClickerLevel,
+        };
+    });
+
+    // --- Use the outer scope variables here ---
+    if (localUnlockedGloveName && localUnlockedGloveCost !== null && bpAfterReward >= localUnlockedGloveCost) {
+        addNotification(`Can Afford: ${localUnlockedGloveName}! (${localUnlockedGloveCost} BP)`, 'afford', 5000, 'cash-outline');
+        if (localUnlockedGloveId) {
+            setNotifiedAffordableGloves(prev => new Set(prev).add(localUnlockedGloveId!));
+        }
+    }
+
+    setIsWallDestroying(false);
+  };
+
+
+  const handleRepairGlove = () => {
+    if (!equippedGloveId || !equippedGloveDefinition || !equippedGlovePlayerStats) {
+        Alert.alert("No Glove", "No glove equipped to repair.");
+        return;
+    }
+
+    const hasDurability = equippedGlovePlayerStats.durability !== undefined;
+    const isAlreadyMaxDurability = hasDurability && equippedGlovePlayerStats.durability === equippedGloveDefinition.maxDurability;
+
+    if (!hasDurability) {
+        Alert.alert("Cannot Repair", `${equippedGloveDefinition.name} does not require repair.`);
+        return;
+    }
+    if (isAlreadyMaxDurability) {
+        Alert.alert("Max Durability", `${equippedGloveDefinition.name} is already at max durability.`);
+        return;
+    }
+
+    const durabilityToRestore = equippedGloveDefinition.maxDurability - equippedGlovePlayerStats.durability!;
+    const costPerPoint = REPAIR_COST_PER_DURABILITY_POINT * (equippedGloveDefinition.repairCostMultiplier ?? 1);
+    const repairCost = Math.max(1, Math.floor(durabilityToRestore * costPerPoint));
+
+    if (gameState.bp < repairCost) {
+        Alert.alert("Not Enough BP", `Repairing ${equippedGloveDefinition.name} costs ${repairCost} BP. You have ${gameState.bp} BP.`);
+        return;
+    }
+
+    setGameState(prev => {
+        if (!prev || !prev.equippedGloveTypeId) return prev;
+        const gloveId = prev.equippedGloveTypeId;
+        const currentGloveData = prev.ownedGloveTypes[gloveId];
+
+        const updatedGloveData: OwnedGloveData = { ...currentGloveData };
+        updatedGloveData.durability = equippedGloveDefinition.maxDurability;
+
+        return {
+            ...prev,
+            bp: prev.bp - repairCost,
+            ownedGloveTypes: {
+                ...prev.ownedGloveTypes,
+                [gloveId]: updatedGloveData,
+            }
+        };
+    });
+    Alert.alert("Glove Repaired!", `${equippedGloveDefinition.name} has been fully repaired.`);
+    addNotification(`${equippedGloveDefinition.name} repaired!`, 'success', 2500, 'hammer-outline');
+  };
+
+
+  const openUpgradesMenu = () => {
+    setUpgradesModalVisible(true);
+  };
+  const openGloveSelectModal = () => { setGloveSelectModalVisible(true); };
+
+
+  const handleGloveEquip = (gloveIdToEquip: string) => {
+    setGameState(prev => {
+      if (!prev) return null;
+
+      if (!prev.ownedGloveTypes[gloveIdToEquip]) {
+        console.warn(`Attempted to equip unowned glove: ${gloveIdToEquip}`);
+        Alert.alert("Error", "Cannot equip a glove you don't own.");
+        return prev;
+      }
+
+      const gloveDef = getGloveById(gloveIdToEquip);
+      const ownedGloveData = prev.ownedGloveTypes[gloveIdToEquip];
+      const updatedOwnedGloveTypes = { ...prev.ownedGloveTypes };
+
+      if (gloveDef && gloveDef.maxDurability !== undefined && gloveDef.maxDurability !== Infinity) {
+           if (ownedGloveData.durability === undefined) {
+               console.warn(`Glove ${gloveIdToEquip} definition requires durability, but owned data did not have it. Initializing to max (${gloveDef.maxDurability}).`);
+               updatedOwnedGloveTypes[gloveIdToEquip] = {
+                   ...ownedGloveData,
+                   durability: gloveDef.maxDurability
+               };
+           }
+      } else {
+           if (ownedGloveData.durability !== undefined) {
+               console.warn(`Glove ${gloveIdToEquip} definition does NOT require durability, but owned data had it. Removing durability data.`);
+               const { durability, ...restOfOwnedData } = ownedGloveData;
+               updatedOwnedGloveTypes[gloveIdToEquip] = restOfOwnedData;
+           }
+      }
+
+      return {
+         ...prev,
+         equippedGloveTypeId: gloveIdToEquip,
+         ownedGloveTypes: updatedOwnedGloveTypes,
+      };
+    });
+    setGloveSelectModalVisible(false);
+    const equippedGlove = getGloveById(gloveIdToEquip);
+    if(equippedGlove) addNotification(`Equipped: ${equippedGlove.name}`, 'info', 2000, 'hand-right-outline');
+  };
+
+  const handleBuyGlove = (gloveIdToBuy: string) => {
+      if (!gameState) {
+          Alert.alert("Error", "Game state not loaded.");
+          return;
+      }
+
+      const gloveDef = getGloveById(gloveIdToBuy);
+      if (!gloveDef) {
+          Alert.alert("Error", "Glove definition not found.");
+          return;
+      }
+
+      if (gameState.ownedGloveTypes[gloveIdToBuy]) {
+          Alert.alert("Already Owned", `${gloveDef.name} is already in your possession.`);
+          return;
+      }
+
+      if (gameState.bp < gloveDef.cost) {
+          Alert.alert("Not Enough BP", `You need ${gloveDef.cost} BP to buy ${gloveDef.name}. You have ${gameState.bp} BP.`);
+          return;
+      }
+
+      const wallUnlock = WALL_DEFINITIONS.find(wall => wall.unlocks === gloveIdToBuy);
+      if (wallUnlock && gameState.currentWallLevel < wallUnlock.level) {
+          Alert.alert("Locked", `${gloveDef.name} is unlocked by breaking the ${wallUnlock.name} (Level ${wallUnlock.level}).`);
+          return;
+      }
+
+      setGameState(prev => {
+          if (!prev) return null;
+
+          const newOwnedGloveTypes = { ...prev.ownedGloveTypes };
+          const newGloveData: OwnedGloveData = {
+              level: 1,
+              damageUpgrades: 0,
+              critChanceUpgrades: 0,
+              ...(gloveDef.maxDurability !== undefined && gloveDef.maxDurability !== Infinity && { durability: gloveDef.maxDurability })
+          };
+
+          newOwnedGloveTypes[gloveIdToBuy] = newGloveData;
+
+          return {
+              ...prev,
+              bp: prev.bp - gloveDef.cost,
+              ownedGloveTypes: newOwnedGloveTypes,
+          };
+      });
+
+      Alert.alert("Purchase Successful!", `You bought ${gloveDef.name} for ${gloveDef.cost} BP!`);
+      addNotification(`Purchased: ${gloveDef.name}!`, 'success', 3000, 'checkmark-circle-outline');
+      setNotifiedAffordableGloves(prev => {
+        const newSet = new Set(prev);
+        newSet.delete(gloveIdToBuy);
+        return newSet;
+      });
+  };
+
+
+  const displayCritChance = equippedGloveDefinition?.baseCritChance !== undefined && equippedGlovePlayerStats ?
+    ((equippedGloveDefinition.baseCritChance || 0) +
+      ((equippedGlovePlayerStats.critChanceUpgrades || 0) * (equippedGloveDefinition.upgradeCritChanceStep || 0))
+    ) * 100
+    : null;
+
+
+  const currentAutoClickerPPS = (gameState.autoClickerLevel || 0) * AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL;
+
+
+  const renderCurrentWallComponent = () => {
+    if (!currentWallDefinition) return <Text style={styles.wallName}>Loading Wall...</Text>;
+
+    const wallComponentProps = {
+      currentHp: gameState.currentWallHp,
+      maxHp: currentWallDefinition.hp,
+      baseColor: currentWallDefinition.color,
+      isDestroying: isWallDestroying,
+      onDestructionComplete: handleDestructionAnimationComplete,
+      wallKey: currentWallDisplayKey,
+    };
+
+    switch (currentWallDefinition.id) {
+      case 'paper_sheets':        return <PaperSheetsWall {...wallComponentProps} />;
+      case 'cardboard_boxes':     return <CardboardBoxesWall {...wallComponentProps} />;
+      case 'foam_padding':        return <FoamPaddingWall {...wallComponentProps} />;
+      case 'cork_boards':         return <CorkBoardsWall {...wallComponentProps} />;
+      case 'wooden_planks':       return <WoodenWall {...wallComponentProps} />;
+      case 'plywood_sheets':      return <PlywoodSheetsWall {...wallComponentProps} />;
+      case 'drywall_panels':      return <DrywallPanelsWall {...wallComponentProps} />;
+      case 'brick_walls':         return <BrickWall {...wallComponentProps} />;
+      case 'concrete_blocks':     return <ConcreteWall {...wallComponentProps} />;
+      case 'stone_slabs':         return <StoneSlabsWall {...wallComponentProps} />;
+      case 'steel_plates':        return <SteelWall {...wallComponentProps} />;
+      case 'reinforced_steel':    return <ReinforcedWall {...wallComponentProps} />;
+      case 'titanium_barriers':   return <TitaniumWall {...wallComponentProps} />;
+      case 'crystal_formations':  return <CrystalFormationsWall {...wallComponentProps} />;
+      case 'energy_shields':      return <LaserShieldedWall {...wallComponentProps} />;
+      case 'dimensional_walls':   return <AlienAlloyWall {...wallComponentProps} />;
+      case 'quantum_matrices':    return <QuantumMatricesWall {...wallComponentProps} />;
+      case 'temporal_barriers':   return <TemporalBarriersWall {...wallComponentProps} />;
+      case 'void_constructs':     return <BlackHoleCoreWall {...wallComponentProps} />;
+      case 'infinity_gates':      return <ChampionsGateWall {...wallComponentProps} />;
+      default:
+        console.warn(`No visual component found for wall ID: ${currentWallDefinition.id}. Using fallback.`);
+        return (
+          <View key={currentWallDisplayKey} style={[styles.fallbackWall, { backgroundColor: currentWallDefinition.color || '#888888' }]}>
+            <Text style={styles.wallName}>This is {currentWallDefinition.name}</Text>
+            <Text style={styles.wallHpText}>(Fallback Visual for ID: {currentWallDefinition.id})</Text>
+          </View>
+        );
+    }
+  };
+
+  return (
+    <MainLayout onOpenUpgrades={openUpgradesMenu} onOpenGloveSelect={openGloveSelectModal}>
+      <View style={styles.gameAreaContainer}>
+        <View style={styles.statsBar}>
+          <View style={styles.statItem}>
+            <Ionicons name="server-outline" size={20} color="#FFD700" style={styles.statIcon} />
+            <Text style={styles.statText}>{gameState.bp}</Text>
+          </View>
+          {currentAutoClickerPPS > 0 && (
+            <View style={styles.statItem}>
+              <Ionicons name="flash-outline" size={20} color="#FF9500" style={styles.statIcon} />
+              <Text style={styles.statTextSmall}>{currentAutoClickerPPS.toFixed(1)} PPS</Text>
+            </View>
+          )}
+          <View style={styles.statItem}>
+            <Ionicons name="shield-checkmark-outline" size={20} color="#8E8E93" style={styles.statIcon} />
+            <Text style={styles.statText}>Lvl {gameState.currentWallLevel}</Text>
+          </View>
+          <Button
+            title="Repair Glove"
+            onPress={handleRepairGlove}
+            size="small"
+            variant="outline"
+            style={styles.repairButton}
+            disabled={!equippedGloveDefinition || !equippedGlovePlayerStats || equippedGlovePlayerStats.durability === undefined || equippedGlovePlayerStats.durability === equippedGloveDefinition.maxDurability}
+          />
+        </View>
+
+        {currentWallDefinition && gameState.currentWallHp >= 0 && (
+          <View style={styles.hpBarOuterContainer}>
+            <View style={styles.hpBarInfo}>
+              <Text style={styles.hpBarLabelText}>{currentWallDefinition.name}</Text>
+              <Text style={styles.hpBarValueText}>
+                {Math.max(0, gameState.currentWallHp)} / {currentWallDefinition.hp} HP
+              </Text>
+            </View>
+            <View style={styles.hpBarBackground}>
+              <Animated.View
+                style={[
+                  styles.hpBarFill,
+                  {
+                    width: `${Math.max(0, (gameState.currentWallHp / (currentWallDefinition.hp || 1)) * 100)}%`,
+                    backgroundColor: gameState.currentWallHp / (currentWallDefinition.hp || 1) > 0.6
+                                     ? '#4CAF50'
+                                     : gameState.currentWallHp / (currentWallDefinition.hp || 1) > 0.3
+                                     ? '#FFC107'
+                                     : '#F44336',
+                  },
+                ]}
+              />
+            </View>
+          </View>
+        )}
+
+        <TouchableOpacity
+          style={styles.wallDisplayAreaTouchable}
+          onPress={handlePunchWall}
+          activeOpacity={isWallDestroying ? 1 : 0.8}
+          disabled={isWallDestroying || !equippedGloveDefinition || (gameState.currentWallHp <= 0 && !isWallDestroying)}
+        >
+          {renderCurrentWallComponent()}
+
+          {equippedGloveDefinition?.imageSource && (
+            <View style={styles.equippedGloveImageContainer}>
+              <Image
+                source={equippedGloveDefinition.imageSource}
+                style={styles.equippedGloveImage}
+                resizeMode="contain"
+              />
+            </View>
+          )}
+
+
+          {!isWallDestroying && currentWallDefinition && gameState.currentWallHp > 0 && (
+            <View style={styles.wallTextOverlay}>
+            </View>
+          )}
+           {isWallDestroying && currentWallDefinition && (
+             <View style={styles.wallTextOverlay}>
+                <Text style={styles.wallNameTextOverlay}>{currentWallDefinition.name} Destroying...</Text>
+             </View>
+           )}
+           {!isWallDestroying && currentWallDefinition && gameState.currentWallHp <= 0 && (
+             <View style={styles.wallTextOverlay}>
+                <Text style={styles.wallNameTextOverlay}>{currentWallDefinition.name} Broken!</Text>
+             </View>
+           )}
+        </TouchableOpacity>
+
+        {equippedGloveDefinition && equippedGlovePlayerStats ? (
+          <View style={styles.gloveInfo}>
+            <Text style={styles.gloveInfoText}>Equipped: {equippedGloveDefinition.name}</Text>
+             {equippedGloveDefinition.upgradeDamageStep !== undefined && equippedGloveDefinition.upgradeDamageStep > 0 && (
+                 <Text style={styles.gloveInfoText}>
+                    Damage: {calculateManualPunchDamage()}
+                    (Base: {equippedGloveDefinition.baseDamage} + Upgrades: {(equippedGlovePlayerStats.damageUpgrades || 0) * equippedGloveDefinition.upgradeDamageStep})
+                 </Text>
+             )}
+            {displayCritChance !== null && (<Text style={styles.gloveInfoText}>Crit Chance: {displayCritChance.toFixed(1)}%</Text>)}
+             {equippedGlovePlayerStats.durability !== undefined ? (
+                <Text style={styles.gloveInfoText}>Durability: {equippedGlovePlayerStats.durability ?? 'N/A'} / {equippedGloveDefinition.maxDurability}</Text>
+             ) : (
+                 <Text style={styles.gloveInfoText}>Durability: Infinite</Text>
+             )}
+            {(equippedGlovePlayerStats.durability !== undefined && equippedGlovePlayerStats.durability <= 0) && <Text style={styles.gloveBrokenText}>GLOVE BROKEN! REPAIR IT!</Text>}
+          </View>
+        ) : (
+             <View style={styles.gloveInfo}><Text style={styles.gloveInfoText}>No glove equipped or glove data missing.</Text></View>
+        )}
+
+        <NotificationDisplay
+            notifications={notifications}
+            onDismissNotification={dismissNotification}
+        />
+
+        <Modal animationType="fade" transparent={true} visible={isUpgradesModalVisible} onRequestClose={() => setUpgradesModalVisible(false)} >
+          <View style={styles.modalOverlay}>
+            <UpgradesModalContent
+              onClose={() => setUpgradesModalVisible(false)}
+              gameState={gameState}
+              setGameState={setGameState}
+              equippedGloveDef={equippedGloveDefinition}
+            />
+          </View>
+        </Modal>
+
+        <Modal animationType="slide" transparent={true} visible={isGloveSelectModalVisible} onRequestClose={() => setGloveSelectModalVisible(false)} >
+          <View style={styles.modalOverlay}>
+            <GloveSelectModalContent
+              onClose={() => setGloveSelectModalVisible(false)}
+              gameState={gameState}
+              onGloveEquip={handleGloveEquip}
+              onBuyGlove={handleBuyGlove} 
+            />
+          </View>
+        </Modal>
+      </View>
+    </MainLayout>
+  );
+}
+
+const styles = StyleSheet.create({
+  centered: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#fff' },
+  gameAreaContainer: { flex: 1, flexDirection: 'column', backgroundColor: '#333338' },
+  statsBar: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 15,
+    backgroundColor: 'rgba(0,0,0,0.4)',
+    borderBottomWidth: 1,
+    borderBottomColor: '#444',
+  },
+  statItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginRight: 10,
+  },
+  statIcon: {
+    marginRight: 6,
+  },
+  statText: {
+    fontSize: 16,
+    color: '#FFFFFF',
+    fontWeight: '600',
+    textShadowColor: 'rgba(0,0,0,0.7)',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 2,
+  },
+  statTextSmall: {
+    fontSize: 13,
+    color: '#E0E0E0',
+    fontWeight: '500',
+    textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 1,
+  },
+  repairButton: {
+    borderColor: '#FF9500',
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  hpBarOuterContainer: {
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(0,0,0,0.3)',
+  },
+  hpBarInfo: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 4,
+  },
+  hpBarLabelText: {
+    fontSize: 13,
+    color: '#E0E0E0',
+    fontWeight: '500',
+  },
+  hpBarValueText: {
+    fontSize: 13,
+    color: '#FFFFFF',
+    fontWeight: '600',
+  },
+  hpBarBackground: {
+    height: 16,
+    backgroundColor: '#555555',
+    borderRadius: 8,
+    overflow: 'hidden',
+    width: '100%',
+  },
+  hpBarFill: {
+    height: '100%',
+    borderRadius: 8,
+  },
+  wallDisplayAreaTouchable: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    position: 'relative', 
+    overflow: Platform.OS === 'android' ? 'hidden' : 'visible',
+    padding: 0, 
+  },
+  wallNameTextOverlay: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#FFFFFF',
+    textShadowColor: 'rgba(0, 0, 0, 0.8)',
+    textShadowOffset: { width: 1, height: 2 },
+    textShadowRadius: 4,
+    textAlign: 'center',
+  },
+  fallbackWall: {
+    width: 250,
+    height: 350,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 15,
+    borderWidth: 3,
+    borderColor: '#555',
+  },
+  wallName: { fontSize: 22, fontWeight: 'bold', color: '#FFFFFF', marginBottom: 5, textAlign: 'center' },
+  wallHpText: { fontSize: 18, color: '#FFFFFF', textAlign: 'center' },
+  gloveInfo: {
+    paddingVertical: 10,
+    paddingHorizontal:12,
+    backgroundColor: 'rgba(0,0,0,0.15)',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderColor: '#555',
+  },
+  gloveInfoText: {
+    fontSize: 13,
+    color: '#D0D0D0',
+    marginBottom: 2,
+    textShadowColor: 'rgba(0,0,0,0.4)',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 1,
+    textAlign:'center'
+  },
+  gloveBrokenText: {
+    color: '#FF6B6B',
+    fontWeight: 'bold',
+    fontSize: 13,
+    marginTop: 2,
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.7)',
+  },
+  equippedGloveImageContainer: {
+    position: 'absolute',
+    bottom: 20,
+    left: 0, 
+    right: 0, 
+    alignItems: 'center', 
+    zIndex: 50, 
+    padding: 5, 
+    // backgroundColor: 'rgba(255,255,255,0.2)', 
+    // borderRadius: 10,
+    // shadowColor: '#000',
+    // shadowOffset: { width: 0, height: 2 },
+    // shadowOpacity: 0.2,
+    // shadowRadius: 3,
+    // elevation: 4, 
+  },
+  equippedGloveImage: {
+    width: 200, 
+    height: 200, 
+    resizeMode: 'contain',
+  },
+});

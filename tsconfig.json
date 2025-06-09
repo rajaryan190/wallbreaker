@@ -1,17 +1,28 @@
 {
-  "extends": "expo/tsconfig.base",
+  "extends": "expo/tsconfig.base", // Extend the standard Expo TypeScript config
   "compilerOptions": {
     "strict": true,
+    "baseUrl": ".", // Set base URL to the project root
     "paths": {
-      "@/*": [
-        "./*"
-      ]
+      // Paths are now relative to the project root (baseUrl: ".")
+      "@screens/*": ["app/screens/*"],
+      "@components/*": ["app/components/*"],
+      "@hooks/*": ["app/hooks/*"],
+      "@constants/*": ["app/constants/*"],
+      "@utils/*": ["app/utils/*"],
+      "@navigation/*": ["app/navigation/*"],
+      "@assets/*": ["assets/*"], // Add assets path mapping
+      "@expo-monorepo/firebase": ["src/firebase"], // Map the local firebase source
+      "@expo-monorepo/ui": ["src/ui"] // Map the local ui source
     }
   },
   "include": [
-    "**/*.ts",
-    "**/*.tsx",
+    "app/**/*.ts",
+    "app/**/*.tsx",
+    "src/**/*.ts",
+    "src/**/*.tsx",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
-  ]
+  ],
+  "exclude": ["node_modules"]
 }
