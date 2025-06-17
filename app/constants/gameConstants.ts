@@ -534,6 +534,6 @@ export const CRIT_CHANCE_UPGRADE_COST = 75; // BP per crit chance upgrade level
 export const REPAIR_COST_PER_DURABILITY_POINT = 1; // BP cost per point of durability repaired
 
 export const AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL = 0.5;
-export const AUTO_CLICKER_PUNCH_BP_REWARD = 0;
+export const AUTO_CLICKER_PUNCH_BP_REWARD = 1; // Auto-clicker punches should give BP rewards
 export const AUTO_CLICKER_UPGRADE_COST_BASE = 200;
 export const AUTO_CLICKER_UPGRADE_COST_MULTIPLIER_PER_LEVEL = 1.5;

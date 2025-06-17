@@ -66,7 +66,7 @@ export function useWallBreakerGameState(userId: string | null): UseWallBreakerGa
             // console.log('useWallBreakerGameState: Periodic save...'); // Can be noisy
             saveState(gameState);
         }
-      }, 30000); // Save every 30 seconds
+      }, 5000); // Save every 5 seconds to prevent loss of progress
     }
     return () => {
       if (saveIntervalId !== undefined) {

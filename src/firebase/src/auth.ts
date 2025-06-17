@@ -251,6 +251,10 @@ export async function getWallBreakerGameState(
         ...DEFAULT_WALLBREAKER_GAME_STATE.ownedGloveTypes, // Include default owned gloves (Bare Knuckles)
         ...(fetchedData.ownedGloveTypes || {}), // Overlay with fetched owned gloves
       },
+      // Explicitly preserve the current wall HP from fetched data
+      currentWallHp: fetchedData.currentWallHp ?? DEFAULT_WALLBREAKER_GAME_STATE.currentWallHp,
+      // Ensure BP is preserved from fetched data
+      bp: fetchedData.bp ?? DEFAULT_WALLBREAKER_GAME_STATE.bp,
       // unlockedFeatures: fetchedData.unlockedFeatures ?? DEFAULT_WALLBREAKER_GAME_STATE.unlockedFeatures, // Keeping commented
       version: fetchedData.version ?? DEFAULT_WALLBREAKER_GAME_STATE.version, // Use fetched version if present, else default
     };
