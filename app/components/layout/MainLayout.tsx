@@ -1,38 +1,42 @@
-// apps/wallBreaker/app/components/layout/MainLayout.tsx
 import React, { ReactNode } from 'react';
 import { View, StyleSheet, useWindowDimensions, Platform } from 'react-native';
-import Sidebar from './Sidebar';
+import LeftSidebar from './LeftSidebar';
+import RightSidebar from './RightSidebar';
 
 interface MainLayoutProps {
   children: ReactNode;
   onOpenUpgrades?: () => void;
   onOpenGloveSelect?: () => void;
-  // onOpenBuyGloves?: () => void; // REMOVED: No longer passed from GameScreen
 }
 
-const MainLayout: React.FC<MainLayoutProps> = ({ children, onOpenUpgrades, onOpenGloveSelect /*, onOpenBuyGloves */ }) => {
+const MainLayout: React.FC<MainLayoutProps> = ({
+  children,
+  onOpenUpgrades,
+  onOpenGloveSelect,
+}) => {
   const { width } = useWindowDimensions();
-  const isMobile = width < 768; // Example breakpoint
+  const isMobile = width < 768;
 
   if (isMobile && Platform.OS !== 'web') {
     return (
       <View style={styles.mobileContainer}>
-        {/* Mobile would typically have a hamburger menu to toggle a drawer for Sidebar content */}
-        {/* For now, Sidebar features are not easily accessible on mobile without a drawer */}
         <View style={styles.mainContentMobile}>{children}</View>
-        {/* Consider a bottom tab bar or floating action button for mobile access to upgrades/gloves */}
       </View>
     );
   }
 
-  // Web/Tablet layout
   return (
     <View style={styles.containerWeb}>
       <View style={styles.sidebarContainerWeb}>
-        <Sidebar onOpenUpgrades={onOpenUpgrades} onOpenGloveSelect={onOpenGloveSelect} /* onOpenBuyGloves={onOpenBuyGloves} */ />
+        <LeftSidebar
+          onOpenUpgrades={onOpenUpgrades}
+          onOpenGloveSelect={onOpenGloveSelect}
+        />
       </View>
-      <View style={styles.mainContentWeb}>
-        {children}
+      <View style={styles.mainContentWeb}>{children}</View>
+
+      <View style={styles.rightSidebarContainerWeb}>
+        <RightSidebar />
       </View>
     </View>
   );
@@ -49,17 +53,22 @@ const styles = StyleSheet.create({
   containerWeb: {
     flex: 1,
     flexDirection: 'row',
-    backgroundColor: '#f0f0f0',
+    backgroundColor: '#e0e0e0', 
   },
   sidebarContainerWeb: {
-    width: 280,
+    width: 300,
     backgroundColor: '#ffffff',
     borderRightWidth: 1,
     borderRightColor: '#cccccc',
-    padding: 15,
   },
   mainContentWeb: {
     flex: 1,
+  },
+  rightSidebarContainerWeb: {
+    width: 300,
+    backgroundColor: '#f9f9f9',
+    borderLeftWidth: 1,
+    borderLeftColor: '#cccccc',
   },
 });
 

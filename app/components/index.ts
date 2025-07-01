@@ -1,2 +1,2 @@
 export * from './layout/MainLayout';
-export * from './layout/Sidebar';
+export * from './layout/LeftSidebar';
