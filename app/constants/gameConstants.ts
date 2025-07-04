@@ -1,4 +1,5 @@
 // apps/wallBreaker/app/constants/gameConstants.ts
+import { ChallengeType, DailyChallenge } from '@expo-monorepo/firebase';
 
 export interface WallDefinition {
   id: string;
@@ -533,7 +534,163 @@ export const DAMAGE_UPGRADE_COST = 50; // BP per damage upgrade level
 export const CRIT_CHANCE_UPGRADE_COST = 75; // BP per crit chance upgrade level
 export const REPAIR_COST_PER_DURABILITY_POINT = 1; // BP cost per point of durability repaired
 
-export const AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL = 0.5;
+export const AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL = 1;
 export const AUTO_CLICKER_PUNCH_BP_REWARD = 1; // Auto-clicker punches should give BP rewards
 export const AUTO_CLICKER_UPGRADE_COST_BASE = 200;
 export const AUTO_CLICKER_UPGRADE_COST_MULTIPLIER_PER_LEVEL = 1.5;
+
+// --- Daily Challenges System Constants ---
+
+// Challenge Set A (Monday, Wednesday, Friday, Sunday)
+export const CHALLENGE_SET_A: DailyChallenge[] = [
+  {
+    id: 'break_walls_3',
+    title: 'Wall Destroyer',
+    description: 'Break 3 walls',
+    type: ChallengeType.WALL_DESTRUCTION,
+    target: 3,
+    reward: 10,
+    completed: false,
+    icon: '🧱',
+  },
+  {
+    id: 'deal_damage_800',
+    title: 'Heavy Hitter',
+    description: 'Deal 800 total damage',
+    type: ChallengeType.DAMAGE_DEALING,
+    target: 800,
+    reward: 12,
+    completed: false,
+    icon: '⚔️',
+  },
+  {
+    id: 'auto_clicker_300',
+    title: 'Automation Master',
+    description: 'Let auto-clicker run for 5 minutes',
+    type: ChallengeType.AUTO_CLICKER_USAGE,
+    target: 300, // 5 minutes in seconds
+    reward: 15,
+    completed: false,
+    icon: '🤖',
+  },
+];
+
+// Challenge Set B (Tuesday, Thursday, Saturday)
+export const CHALLENGE_SET_B: DailyChallenge[] = [
+  {
+    id: 'earn_bp_400',
+    title: 'BP Collector',
+    description: 'Earn 400 BP',
+    type: ChallengeType.BP_ACCUMULATION,
+    target: 400,
+    reward: 8,
+    completed: false,
+    icon: '💰',
+  },
+  {
+    id: 'manual_punches_40',
+    title: 'Precision Fighter',
+    description: 'Land 40 manual punches',
+    type: ChallengeType.PRECISION_STRIKES,
+    target: 40,
+    reward: 10,
+    completed: false,
+    icon: '👊',
+  },
+  {
+    id: 'speed_break_45',
+    title: 'Speed Runner',
+    description: 'Break a wall in under 45 seconds',
+    type: ChallengeType.SPEED_RUNNER,
+    target: 1,
+    reward: 18,
+    completed: false,
+    icon: '⚡',
+  },
+];
+
+// --- Prestige Upgrade Definitions ---
+export interface PrestigeUpgrade {
+  id: string;
+  name: string;
+  description: string;
+  cost: number; // Prestige points required
+  icon: string;
+  effect: string; // Description of the effect
+}
+
+export const PRESTIGE_UPGRADES: PrestigeUpgrade[] = [
+  {
+    id: 'speed_demon',
+    name: 'Speed Demon',
+    description: '+25% BP gain from all sources',
+    cost: 50,
+    icon: '⚡',
+    effect: 'bp_gain_multiplier_1.25',
+  },
+  {
+    id: 'power_clicker',
+    name: 'Power Clicker',
+    description: 'Auto-clicker +50% damage per punch',
+    cost: 75,
+    icon: '🔥',
+    effect: 'auto_clicker_damage_multiplier_1.5',
+  },
+  {
+    id: 'critical_master',
+    name: 'Critical Master',
+    description: '+10% critical hit chance for all gloves',
+    cost: 100,
+    icon: '💥',
+    effect: 'crit_chance_bonus_0.1',
+  },
+  {
+    id: 'golden_gloves',
+    name: 'Golden Gloves',
+    description: 'Cosmetic gold glove overlay + prestige badge',
+    cost: 150,
+    icon: '👑',
+    effect: 'cosmetic_gold_overlay',
+  },
+  {
+    id: 'time_warp',
+    name: 'Time Warp',
+    description: 'Auto-clicker speed +100% for 10 minutes (1x daily use)',
+    cost: 200,
+    icon: '⏰',
+    effect: 'daily_time_warp_ability',
+  },
+];
+
+// --- Helper Functions for Challenges ---
+export const getChallengeSet = (setNumber: 1 | 2): DailyChallenge[] => {
+  return setNumber === 1 ? CHALLENGE_SET_A : CHALLENGE_SET_B;
+};
+
+export const getPrestigeUpgradeById = (id: string): PrestigeUpgrade | undefined => {
+  return PRESTIGE_UPGRADES.find(upgrade => upgrade.id === id);
+};
+
+// Determine which challenge set should be active based on day of week
+export const getActiveChallengeSet = (date: Date = new Date()): 1 | 2 => {
+  const dayOfWeek = date.getDay(); // 0 = Sunday, 1 = Monday, etc.
+  // Set A: Monday (1), Wednesday (3), Friday (5), Sunday (0)
+  // Set B: Tuesday (2), Thursday (4), Saturday (6)
+  return [0, 1, 3, 5].includes(dayOfWeek) ? 1 : 2;
+};
+
+// Calculate next refresh time (next midnight UTC)
+export const getNextRefreshTime = (currentTime: number = Date.now()): number => {
+  const now = new Date(currentTime);
+  const nextMidnight = new Date(now);
+  nextMidnight.setUTCHours(24, 0, 0, 0); // Set to next midnight UTC
+  return nextMidnight.getTime();
+};
+
+// Check if challenges need to be refreshed (24 hour cycle)
+export const shouldRefreshChallenges = (lastRefresh: number, currentTime: number = Date.now()): boolean => {
+  if (lastRefresh === 0) return true; // First time
+  const timeSinceRefresh = currentTime - lastRefresh;
+  const twentyFourHours = 24 * 60 * 60 * 1000;
+  return timeSinceRefresh >= twentyFourHours;
+};

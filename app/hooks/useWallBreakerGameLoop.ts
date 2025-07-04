@@ -8,6 +8,7 @@ import {
   AUTO_CLICKER_PUNCH_BP_REWARD, // Import this for auto-punch BP reward
 } from '../constants';
 
+
 // Define the interfaces and types needed for this hook, matching GameScreen's expectations
 // This interface defines the expected output from the processPunchImpactFn
 interface PunchImpactResult {
@@ -91,11 +92,15 @@ export function useWallBreakerGameLoop({
           const totalAutoPunchesThisTick =
             updatedState.autoClickerLevel * AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL;
 
+          console.log(`🔄 Auto-clicker active: Level ${updatedState.autoClickerLevel}, PPS: ${totalAutoPunchesThisTick}, Wall HP: ${updatedState.currentWallHp}/${currentWallDef?.hp}, Glove: ${equippedGloveDef.name}`);
+
           // Perform multiple auto-punches if punches per second is > 1
           for (let i = 0; i < Math.floor(totalAutoPunchesThisTick); i++) {
             const damageDealt = calculateAutoPunchDamageFn();
 
             if (damageDealt > 0) {
+              console.log(`⚡ Auto-punch ${i + 1}/${Math.floor(totalAutoPunchesThisTick)}: ${damageDealt} damage dealt`);
+
               // Deduct durability for auto-punches if applicable
               if (
                 equippedGlovePlayerStats.durability !== undefined &&
@@ -105,6 +110,7 @@ export function useWallBreakerGameLoop({
                   0,
                   equippedGlovePlayerStats.durability - 1,
                 );
+                console.log(`🥊 Glove durability: ${equippedGlovePlayerStats.durability}/${equippedGloveDef.maxDurability}`);
                 // Update the state's copy of ownedGloveTypes directly
                 updatedState.ownedGloveTypes = {
                   ...updatedState.ownedGloveTypes,
@@ -119,16 +125,35 @@ export function useWallBreakerGameLoop({
                 false, // isManualPunch = false
               );
 
+              console.log(`📊 Auto-punch result: Wall HP: ${impactResult.newWallHp}/${currentWallDef?.hp}, BP: ${impactResult.newBp}, Wall broken: ${impactResult.wallBroken}`);
+
               updatedState.currentWallHp = impactResult.newWallHp;
               updatedState.bp = impactResult.newBp;
               // Note: impactResult.newOwnedGloveTypes will be the same as updatedState.ownedGloveTypes here
               // because we are directly modifying and passing `updatedState`.
               // We'll update the `ownedGloveTypes` in the final `updatedState` return.
 
+              console.log(`🔍 Wall break check: wallBroken=${impactResult.wallBroken}, currentWallHp=${updatedState.currentWallHp}`);
               if (impactResult.wallBroken && updatedState.currentWallHp <= 0) {
                 wallBrokenThisTick = true;
+                console.log("💥 Auto-punch broke the wall! Setting wallBrokenThisTick=true");
                 break; // Stop punching if the wall breaks
               }
+            } else {
+              console.log(`❌ Auto-punch ${i + 1}: No damage dealt (glove broken or calculation error)`);
+            }
+          }
+        } else {
+          // Log why auto-clicker is not working (only log occasionally to avoid spam)
+          if (Math.random() < 0.1) { // Log 10% of the time to reduce console spam
+            if (updatedState.autoClickerLevel <= 0) {
+              console.log("🔒 Auto-clicker inactive: Level 0 (not unlocked yet)");
+            } else if (!equippedGloveDef) {
+              console.log("🔒 Auto-clicker inactive: No glove equipped");
+            } else if (!equippedGlovePlayerStats) {
+              console.log("🔒 Auto-clicker inactive: No glove stats found");
+            } else if (equippedGlovePlayerStats.durability !== undefined && equippedGlovePlayerStats.durability <= 0) {
+              console.log("🔒 Auto-clicker inactive: Glove is broken (durability = 0)");
             }
           }
         }
@@ -145,12 +170,16 @@ export function useWallBreakerGameLoop({
         }
 
         // --- Execute Callback if Wall Broken by Auto-Punch ---
+        console.log(`🎬 End of game loop tick: wallBrokenThisTick=${wallBrokenThisTick}`);
         if (wallBrokenThisTick) {
+          console.log("🚀 Calling onAutoPunchWallBreak callback...");
           // Run the onAutoPunchWallBreak callback on the main thread
           // We pass currentWallHp <= 0 check to the GameScreen to ensure the animation triggers
           // and the wall advances to the next level.
           onAutoPunchWallBreak();
         }
+
+
 
         return updatedState; // Return the final updated state for the tick
       });

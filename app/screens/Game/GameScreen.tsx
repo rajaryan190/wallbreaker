@@ -30,7 +30,7 @@ import {
   AUTO_CLICKER_PUNCH_BP_REWARD,
   AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL,
 } from '../../constants';
-import { UpgradesModalContent, GloveSelectModalContent } from '../../components/modals';
+import { UpgradesModalContent, GloveSelectModalContent, DailyChallengesModalContent, PrestigeUpgradesModalContent, LeaderboardModalContent } from '../../components/modals';
 import {
   NotificationDisplay,
   AppNotification,
@@ -113,12 +113,17 @@ export default function GameScreen({ userId }: GameScreenProps) {
   const { gameState, loading, setGameState, saveState } = useWallBreakerGameState(userId);
   const [isUpgradesModalVisible, setUpgradesModalVisible] = useState(false);
   const [isGloveSelectModalVisible, setGloveSelectModalVisible] = useState(false);
+  const [isDailyChallengesModalVisible, setDailyChallengesModalVisible] = useState(false);
+  const [isPrestigeUpgradesModalVisible, setPrestigeUpgradesModalVisible] = useState(false);
+  const [isLeaderboardModalVisible, setLeaderboardModalVisible] = useState(false);
 
   const [isWallDestroying, setIsWallDestroying] = useState(false);
   const [currentWallDisplayKey, setCurrentWallDisplayKey] = useState<string>('wall-initial-0');
 
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [notifiedAffordableGloves, setNotifiedAffordableGloves] = useState<Set<string>>(new Set());
+
+
 
 
   const addNotification = useCallback((message: string, type: AppNotification['type'] = 'info', duration?: number, icon?: AppNotification['icon']) => {
@@ -164,43 +169,71 @@ export default function GameScreen({ userId }: GameScreenProps) {
 
 
   const calculateAutoPunchDamage = useCallback((): number => {
-    if (!gameState || !gameState.equippedGloveTypeId || gameState.autoClickerLevel <= 0) return 0;
+    // Early return if no auto-clicker or no equipped glove
+    if (!gameState || !gameState.equippedGloveTypeId || gameState.autoClickerLevel <= 0) {
+      console.log('Auto-punch: No gameState, glove, or auto-clicker level:', {
+        hasGameState: !!gameState,
+        hasEquippedGlove: gameState ? !!gameState.equippedGloveTypeId : false,
+        autoClickerLevel: gameState ? gameState.autoClickerLevel : 0
+      });
+      return 0;
+    }
 
     const gloveDef = getGloveById(gameState.equippedGloveTypeId);
     const playerStats = gameState.ownedGloveTypes[gameState.equippedGloveTypeId];
-    if (!gloveDef || !playerStats ) return 0;
-
-    if (playerStats.durability !== undefined && playerStats.durability <= 0) {
-        return 1;
+    if (!gloveDef || !playerStats) {
+      console.log('Auto-punch: Missing glove definition or stats:', {
+        hasGloveDef: !!gloveDef,
+        hasPlayerStats: !!playerStats,
+        gloveId: gameState.equippedGloveTypeId
+      });
+      return 0;
     }
 
-    let damage = gloveDef.baseDamage * 0.1;
+    // If glove is broken, auto-clicker does minimal damage
+    if (playerStats.durability !== undefined && playerStats.durability <= 0) {
+      console.log('Auto-punch: Glove is broken, returning minimal damage');
+      return 1;
+    }
 
+    // Calculate auto-punch damage (10% of manual punch damage)
+    let damage = gloveDef.baseDamage * 0.1;
+    
+    // Add upgrade damage (also at 10% rate)
+    damage += ((playerStats.damageUpgrades || 0) * (gloveDef.upgradeDamageStep || 0)) * 0.1;
+
+    // Apply critical hit chance
     const critChanceValue = (gloveDef.baseCritChance || 0) + ((playerStats.critChanceUpgrades || 0) * (gloveDef.upgradeCritChanceStep || 0));
     const critMultiplier = (gloveDef.baseCritMultiplier || 1);
+    
     if (Math.random() < Math.max(0, Math.min(1, critChanceValue))) {
-        damage *= critMultiplier;
-        console.log("AUTO CRITICAL HIT!");
+      damage *= critMultiplier;
+      console.log("AUTO CRITICAL HIT! Damage:", damage);
     }
 
-     if (gameState.autoClickerLevel > 0 && (playerStats.durability === undefined || playerStats.durability > 0)) {
-         return Math.max(1, Math.floor(damage));
-     }
-     return 0;
-
+    const finalDamage = Math.max(1, Math.floor(damage));
+    console.log(`Auto-punch calculation: Level ${gameState.autoClickerLevel}, Base: ${gloveDef.baseDamage}, Final Damage: ${finalDamage}, Glove: ${gloveDef.name}`);
+    
+    return finalDamage;
   }, [gameState]);
 
+
+  const onAutoPunchWallBreak = useCallback(() => {
+    console.log(`🎯 onAutoPunchWallBreak called! isWallDestroying: ${isWallDestroying}`);
+    if (!isWallDestroying) {
+        console.log("✅ Setting isWallDestroying to true");
+        setIsWallDestroying(true);
+    } else {
+        console.log("❌ Wall already destroying, skipping");
+    }
+  }, [isWallDestroying]);
 
   useWallBreakerGameLoop({
     gameState,
     setGameState,
     processPunchImpactFn: processGlobalPunchImpact,
     calculateAutoPunchDamageFn: calculateAutoPunchDamage,
-    onAutoPunchWallBreak: () => {
-        if (!isWallDestroying && gameState && gameState.currentWallHp <=0) {
-            setIsWallDestroying(true);
-        }
-    }
+    onAutoPunchWallBreak,
   });
 
   useEffect(() => {
@@ -262,10 +295,11 @@ export default function GameScreen({ userId }: GameScreenProps) {
       let updatedOwnedGloveTypes = { ...prev.ownedGloveTypes };
 
       if (prev.equippedGloveTypeId &&
-          updatedOwnedGloveTypes[prev.equippedGloveTypeId] &&
-          updatedOwnedGloveTypes[prev.equippedGloveTypeId].durability !== undefined &&
-          updatedOwnedGloveTypes[prev.equippedGloveTypeId].durability > 0) {
-            updatedOwnedGloveTypes[prev.equippedGloveTypeId].durability = Math.max(0, updatedOwnedGloveTypes[prev.equippedGloveTypeId].durability - 1);
+          updatedOwnedGloveTypes[prev.equippedGloveTypeId]) {
+        const gloveData = updatedOwnedGloveTypes[prev.equippedGloveTypeId];
+        if (gloveData.durability !== undefined && gloveData.durability > 0) {
+          gloveData.durability = Math.max(0, gloveData.durability - 1);
+        }
       }
 
       const impactResult = processGlobalPunchImpact(
@@ -292,6 +326,7 @@ export default function GameScreen({ userId }: GameScreenProps) {
   };
 
   const handleDestructionAnimationComplete = () => {
+    console.log("🎬 handleDestructionAnimationComplete called!");
     let bpAfterReward = 0;
     // --- CORRECTED: Declare variables in the outer scope ---
     let localUnlockedGloveName: string | null = null;
@@ -341,11 +376,13 @@ export default function GameScreen({ userId }: GameScreenProps) {
 
 
             } else if (unlockedFeatureId === "shadow_boxer_dummy" && newAutoClickerLevel === 0) {
+                 console.log("🎯 UNLOCKING AUTO-CLICKER: Breaking Level 3 wall triggered shadow_boxer_dummy unlock!");
                  newAutoClickerLevel = 1;
                  const autoClickerMsg = `Auto-Clicker Lvl 1 Activated! (${(AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL * newAutoClickerLevel).toFixed(1)} PPS)`;
                  alertMessages.push(autoClickerMsg);
                  alertMessages.push("Upgrade it in the 'Upgrades' menu.");
                  addNotification(autoClickerMsg, 'success', 5000, 'rocket-outline');
+                 console.log("✅ Auto-clicker level set to:", newAutoClickerLevel);
             }
         }
 
@@ -386,6 +423,7 @@ export default function GameScreen({ userId }: GameScreenProps) {
         }
     }
 
+    console.log("🏁 Setting isWallDestroying to false, destruction complete!");
     setIsWallDestroying(false);
   };
 
@@ -443,6 +481,9 @@ export default function GameScreen({ userId }: GameScreenProps) {
     setUpgradesModalVisible(true);
   };
   const openGloveSelectModal = () => { setGloveSelectModalVisible(true); };
+  const openDailyChallengesModal = () => { setDailyChallengesModalVisible(true); };
+  const openPrestigeUpgradesModal = () => { setPrestigeUpgradesModalVisible(true); };
+  const openLeaderboardModal = () => { setLeaderboardModalVisible(true); };
 
 
   const handleGloveEquip = (gloveIdToEquip: string) => {
@@ -599,7 +640,14 @@ export default function GameScreen({ userId }: GameScreenProps) {
   };
 
   return (
-    <MainLayout onOpenUpgrades={openUpgradesMenu} onOpenGloveSelect={openGloveSelectModal}>
+    <MainLayout 
+      onOpenUpgrades={openUpgradesMenu} 
+      onOpenGloveSelect={openGloveSelectModal} 
+      onOpenDailyChallenges={openDailyChallengesModal}
+      onOpenPrestigeUpgrades={openPrestigeUpgradesModal}
+      onOpenLeaderboard={openLeaderboardModal}
+      gameState={gameState}
+    >
       <View style={styles.gameAreaContainer}>
         <View style={styles.statsBar}>
           <View style={styles.statItem}>
@@ -610,6 +658,12 @@ export default function GameScreen({ userId }: GameScreenProps) {
             <View style={styles.statItem}>
               <Ionicons name="flash-outline" size={20} color="#FF9500" style={styles.statIcon} />
               <Text style={styles.statTextSmall}>{currentAutoClickerPPS.toFixed(1)} PPS</Text>
+            </View>
+          )}
+          {gameState.autoClickerLevel > 0 && (
+            <View style={styles.statItem}>
+              <Ionicons name="rocket-outline" size={18} color="#00FF00" style={styles.statIcon} />
+              <Text style={styles.statTextSmall}>Auto Lv{gameState.autoClickerLevel}</Text>
             </View>
           )}
           <View style={styles.statItem}>
@@ -734,6 +788,35 @@ export default function GameScreen({ userId }: GameScreenProps) {
             />
           </View>
         </Modal>
+
+        <Modal animationType="slide" transparent={true} visible={isDailyChallengesModalVisible} onRequestClose={() => setDailyChallengesModalVisible(false)} >
+          <View style={styles.modalOverlay}>
+            <DailyChallengesModalContent
+              onClose={() => setDailyChallengesModalVisible(false)}
+              gameState={gameState}
+              setGameState={setGameState}
+            />
+          </View>
+        </Modal>
+
+        <Modal animationType="slide" transparent={true} visible={isPrestigeUpgradesModalVisible} onRequestClose={() => setPrestigeUpgradesModalVisible(false)} >
+          <View style={styles.modalOverlay}>
+            <PrestigeUpgradesModalContent
+              onClose={() => setPrestigeUpgradesModalVisible(false)}
+              gameState={gameState}
+              setGameState={setGameState}
+            />
+          </View>
+        </Modal>
+
+        <Modal animationType="slide" transparent={true} visible={isLeaderboardModalVisible} onRequestClose={() => setLeaderboardModalVisible(false)} >
+          <View style={styles.modalOverlay}>
+            <LeaderboardModalContent
+              onClose={() => setLeaderboardModalVisible(false)}
+              gameState={gameState}
+            />
+          </View>
+        </Modal>
       </View>
     </MainLayout>
   );
@@ -828,6 +911,15 @@ const styles = StyleSheet.create({
     textShadowOffset: { width: 1, height: 2 },
     textShadowRadius: 4,
     textAlign: 'center',
+  },
+  wallTextOverlay: {
+    position: 'absolute',
+    bottom: 20,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 10,
   },
   fallbackWall: {
     width: 250,

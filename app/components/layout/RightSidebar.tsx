@@ -2,10 +2,21 @@
 
 import React from 'react';
 import { View, StyleSheet, Text } from 'react-native';
-import { signOutUser } from '@expo-monorepo/firebase';
+import { signOutUser, WallBreakerGameState } from '@expo-monorepo/firebase';
 import { Button } from '@expo-monorepo/ui';
+import { PRESTIGE_UPGRADES } from '../../constants/gameConstants';
 
-const RightSidebar: React.FC = () => {
+interface RightSidebarProps {
+  gameState?: WallBreakerGameState | null;
+  onOpenPrestigeUpgrades?: () => void;
+  onOpenLeaderboard?: () => void;
+}
+
+const RightSidebar: React.FC<RightSidebarProps> = ({ 
+  gameState, 
+  onOpenPrestigeUpgrades, 
+  onOpenLeaderboard 
+}) => {
   const handleSignOut = async () => {
     try {
       await signOutUser();
@@ -31,11 +42,59 @@ const RightSidebar: React.FC = () => {
         />
       </View>
       
-      <View style={styles.unlockedContentSection}>
-        <Text style={styles.sectionTitle}>UNLOCKED CONTENT</Text>
-        <View style={styles.contentPlaceholder}>
-          <Text style={styles.placeholderText}>Your unlocks will appear here.</Text>
+      <View style={styles.prestigeSection}>
+        <Text style={styles.sectionTitle}>PRESTIGE SYSTEM</Text>
+        
+        <View style={styles.prestigePointsContainer}>
+          <Text style={styles.prestigePointsLabel}>💎 Prestige Points</Text>
+          <Text style={styles.prestigePointsValue}>
+            {gameState?.prestigePoints || 0} PP
+          </Text>
         </View>
+
+        <View style={styles.prestigeButtons}>
+          <Button 
+            title="🛒 Prestige Upgrades" 
+            onPress={onOpenPrestigeUpgrades || (() => console.log('Prestige Upgrades clicked'))} 
+            variant="outline" 
+            style={styles.prestigeButton}
+            textStyle={styles.prestigeButtonText}
+            disabled={!onOpenPrestigeUpgrades}
+          />
+          <Button 
+            title="🏆 Leaderboard" 
+            onPress={onOpenLeaderboard || (() => console.log('Leaderboard clicked'))} 
+            variant="outline" 
+            style={styles.prestigeButton}
+            textStyle={styles.prestigeButtonText}
+            disabled={!onOpenLeaderboard}
+          />
+        </View>
+
+        {gameState && (
+          <View style={styles.activeEffectsContainer}>
+            <Text style={styles.activeEffectsTitle}>ACTIVE EFFECTS</Text>
+            {PRESTIGE_UPGRADES.filter(upgrade => 
+              gameState.prestigeUpgrades[upgrade.id] > 0
+            ).length > 0 ? (
+              <View style={styles.activeEffectsList}>
+                {PRESTIGE_UPGRADES.filter(upgrade => 
+                  gameState.prestigeUpgrades[upgrade.id] > 0
+                ).map(upgrade => (
+                  <View key={upgrade.id} style={styles.activeEffect}>
+                    <Text style={styles.activeEffectIcon}>{upgrade.icon}</Text>
+                    <Text style={styles.activeEffectName}>{upgrade.name}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <View style={styles.noEffectsContainer}>
+                <Text style={styles.noEffectsText}>No active upgrades</Text>
+                <Text style={styles.noEffectsSubtext}>Complete challenges to earn prestige points!</Text>
+              </View>
+            )}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -75,7 +134,7 @@ const styles = StyleSheet.create({
   logoutButtonText: {
     fontSize: 14,
   },
-  unlockedContentSection: {
+  prestigeSection: {
     flex: 1, 
     display: 'flex',
     flexDirection: 'column',
@@ -90,14 +149,81 @@ const styles = StyleSheet.create({
     color: '#34495e',
     textAlign: 'center',
   },
-  contentPlaceholder: {
-    flex: 1, 
-    justifyContent: 'center',
+  prestigePointsContainer: {
+    backgroundColor: '#f0f4f8',
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 16,
     alignItems: 'center',
   },
-  placeholderText: {
-    color: '#95a5a6',
+  prestigePointsLabel: {
     fontSize: 14,
+    fontWeight: '600',
+    color: '#333',
+    marginBottom: 4,
+  },
+  prestigePointsValue: {
+    fontSize: 20,
+    fontWeight: 'bold',
+    color: '#FF9800',
+  },
+  prestigeButtons: {
+    gap: 8,
+    marginBottom: 16,
+  },
+  prestigeButton: {
+    width: '100%',
+    paddingVertical: 10,
+  },
+  prestigeButtonText: {
+    fontSize: 14,
+  },
+  activeEffectsContainer: {
+    flex: 1,
+  },
+  activeEffectsTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#34495e',
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  activeEffectsList: {
+    gap: 6,
+  },
+  activeEffect: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#e8f5e8',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#4CAF50',
+  },
+  activeEffectIcon: {
+    fontSize: 14,
+    marginRight: 6,
+  },
+  activeEffectName: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#2E7D32',
+    flex: 1,
+  },
+  noEffectsContainer: {
+    alignItems: 'center',
+    paddingVertical: 20,
+  },
+  noEffectsText: {
+    fontSize: 12,
+    color: '#95a5a6',
+    marginBottom: 4,
+  },
+  noEffectsSubtext: {
+    fontSize: 10,
+    color: '#bdc3c7',
+    textAlign: 'center',
   },
 });
 

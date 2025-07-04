@@ -49,6 +49,28 @@ export interface OwnedGloveData {
   durability?: number; // Current durability. Max durability comes from GloveTypeDefinition. Optional for gloves that don't use it.
   // Future: specific ability levels like 'earthquakePunchLevel', 'frenzyModeCharges'
 }
+
+// --- Daily Challenges System Interfaces ---
+export enum ChallengeType {
+  WALL_DESTRUCTION = 'wall_destruction',
+  DAMAGE_DEALING = 'damage_dealing',
+  AUTO_CLICKER_USAGE = 'auto_clicker_usage',
+  BP_ACCUMULATION = 'bp_accumulation',
+  PRECISION_STRIKES = 'precision_strikes',
+  SPEED_RUNNER = 'speed_runner',
+}
+
+export interface DailyChallenge {
+  id: string;
+  title: string;
+  description: string;
+  type: ChallengeType;
+  target: number;
+  reward: number; // prestige points
+  completed: boolean;
+  icon: string;
+}
+
 export interface WallBreakerGameState {
   bp: number;
   gems: number; // Premium currency (for cosmetics, boosters)
@@ -62,6 +84,20 @@ export interface WallBreakerGameState {
   // unlockedFeatures: string[]; // To track general unlocks like "co_op_mode", "auto_clicker_lvl1"
   championTokens: number; // For prestige system
   version: number; // For schema migrations
+  
+  // --- Daily Challenges System Fields ---
+  prestigePoints: number; // Points earned from completing challenges
+  dailyChallenges: {
+    currentSet: number; // 1 or 2 (rotating sets)
+    challenges: DailyChallenge[];
+    lastRefresh: number; // timestamp
+  };
+  challengeProgress: {
+    [challengeId: string]: number; // current progress value
+  };
+  prestigeUpgrades: {
+    [upgradeId: string]: number; // level purchased (0 = not purchased)
+  };
 }
 
 // Default state for new WallBreaker players (matches GDD start)
@@ -85,6 +121,16 @@ export const DEFAULT_WALLBREAKER_GAME_STATE: WallBreakerGameState = {
   // unlockedFeatures: [],
   championTokens: 0,
   version: 1, // Keep version 1 for now
+  
+  // --- Daily Challenges System Default Values ---
+  prestigePoints: 0,
+  dailyChallenges: {
+    currentSet: 1, // Start with set A
+    challenges: [], // Will be populated by challenge refresh mechanism
+    lastRefresh: 0, // Will be set on first refresh
+  },
+  challengeProgress: {},
+  prestigeUpgrades: {},
 };
 
 export function initializeFirebaseClient(
@@ -257,6 +303,13 @@ export async function getWallBreakerGameState(
       bp: fetchedData.bp ?? DEFAULT_WALLBREAKER_GAME_STATE.bp,
       // unlockedFeatures: fetchedData.unlockedFeatures ?? DEFAULT_WALLBREAKER_GAME_STATE.unlockedFeatures, // Keeping commented
       version: fetchedData.version ?? DEFAULT_WALLBREAKER_GAME_STATE.version, // Use fetched version if present, else default
+      
+      // --- Daily Challenges System Migration ---
+      // Ensure new prestige and challenge fields are initialized for existing users
+      prestigePoints: fetchedData.prestigePoints ?? DEFAULT_WALLBREAKER_GAME_STATE.prestigePoints,
+      dailyChallenges: fetchedData.dailyChallenges ?? DEFAULT_WALLBREAKER_GAME_STATE.dailyChallenges,
+      challengeProgress: fetchedData.challengeProgress ?? DEFAULT_WALLBREAKER_GAME_STATE.challengeProgress,
+      prestigeUpgrades: fetchedData.prestigeUpgrades ?? DEFAULT_WALLBREAKER_GAME_STATE.prestigeUpgrades,
     };
 
     // --- Ensure durability is handled correctly during merge if needed ---
@@ -296,4 +349,96 @@ export async function saveWallBreakerGameState(
   checkInitialized();
   const docRef = doc(dbService!, 'wallBreakerGameStates', userId);
   await setDoc(docRef, state);
+  
+  // Update leaderboard entry if user has prestige points
+  if (state.prestigePoints > 0) {
+    await updateLeaderboardEntry(userId, state.prestigePoints);
+  }
+}
+
+// --- Leaderboard Functions ---
+export interface LeaderboardEntry {
+  userId: string;
+  displayName: string;
+  prestigePoints: number;
+  lastUpdate: number; // timestamp
+}
+
+export async function updateLeaderboardEntry(
+  userId: string,
+  prestigePoints: number,
+  displayName?: string
+): Promise<void> {
+  checkInitialized();
+  
+  const leaderboardRef = doc(dbService!, 'leaderboards', 'prestigePoints', 'users', userId);
+  const leaderboardEntry: LeaderboardEntry = {
+    userId,
+    displayName: displayName || `Player_${userId.slice(0, 8)}`,
+    prestigePoints,
+    lastUpdate: Date.now(),
+  };
+  
+  await setDoc(leaderboardRef, leaderboardEntry);
+  console.log(`📈 Updated leaderboard entry for ${userId}: ${prestigePoints} PP`);
+}
+
+export async function getLeaderboard(
+  limit: number = 50
+): Promise<LeaderboardEntry[]> {
+  checkInitialized();
+  
+  try {
+    // Note: In a real implementation, you'd use Firestore queries with orderBy
+    // For now, returning mock data as Firestore queries require composite indexes
+    // which would need to be configured in the Firebase console
+    
+    const mockLeaderboard: LeaderboardEntry[] = [
+      { userId: 'user1', displayName: 'WallDestroyer2024', prestigePoints: 1250, lastUpdate: Date.now() },
+      { userId: 'user2', displayName: 'PunchMaster', prestigePoints: 980, lastUpdate: Date.now() },
+      { userId: 'user3', displayName: 'ChallengeKing', prestigePoints: 875, lastUpdate: Date.now() },
+      { userId: 'user4', displayName: 'PrestigeHunter', prestigePoints: 720, lastUpdate: Date.now() },
+      { userId: 'user5', displayName: 'BrickBreaker', prestigePoints: 650, lastUpdate: Date.now() },
+      { userId: 'user6', displayName: 'AutoClickPro', prestigePoints: 580, lastUpdate: Date.now() },
+      { userId: 'user7', displayName: 'SpeedRunner92', prestigePoints: 520, lastUpdate: Date.now() },
+      { userId: 'user8', displayName: 'GoldenGloves', prestigePoints: 480, lastUpdate: Date.now() },
+      { userId: 'user9', displayName: 'WallCrusher', prestigePoints: 420, lastUpdate: Date.now() },
+      { userId: 'user10', displayName: 'QuantumFist', prestigePoints: 380, lastUpdate: Date.now() },
+    ];
+    
+    return mockLeaderboard.slice(0, limit);
+    
+    // Real implementation would be:
+    // const collectionRef = collection(dbService!, 'leaderboards', 'prestigePoints', 'users');
+    // const q = query(collectionRef, orderBy('prestigePoints', 'desc'), limitQuery(limit));
+    // const snapshot = await getDocs(q);
+    // return snapshot.docs.map(doc => doc.data() as LeaderboardEntry);
+  } catch (error) {
+    console.error('Error fetching leaderboard:', error);
+    return [];
+  }
+}
+
+export async function getUserLeaderboardPosition(userId: string): Promise<{
+  position: number;
+  entry: LeaderboardEntry | null;
+}> {
+  checkInitialized();
+  
+  try {
+    const leaderboard = await getLeaderboard(1000); // Get more entries to find user position
+    const userIndex = leaderboard.findIndex(entry => entry.userId === userId);
+    
+    if (userIndex === -1) {
+      return { position: -1, entry: null };
+    }
+    
+    return {
+      position: userIndex + 1,
+      entry: leaderboard[userIndex],
+    };
+  } catch (error) {
+    console.error('Error getting user leaderboard position:', error);
+    return { position: -1, entry: null };
+  }
 }

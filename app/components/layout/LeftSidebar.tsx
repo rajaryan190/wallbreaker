@@ -6,13 +6,14 @@ import { Text, Button } from '@expo-monorepo/ui';
 interface LeftSidebarProps {
   onOpenUpgrades?: () => void;
   onOpenGloveSelect?: () => void;
+  onOpenDailyChallenges?: () => void;
 }
 
-const LeftSidebar: React.FC<LeftSidebarProps> = ({ onOpenUpgrades, onOpenGloveSelect }) => {
+const LeftSidebar: React.FC<LeftSidebarProps> = ({ onOpenUpgrades, onOpenGloveSelect, onOpenDailyChallenges }) => {
   const menuItems = [
     { id: 'upgrades', label: 'Upgrades (Gloves)', action: onOpenUpgrades, requiresAuth: true },
     { id: 'change_glove', label: 'Gloves (Equip/Buy)', action: onOpenGloveSelect, requiresAuth: true },
-    { id: 'prestige', label: 'Prestige Points', action: () => console.log('Prestige Points clicked (Not Implemented)'), requiresAuth: true },
+    { id: 'daily_challenges', label: '🏆 Daily Challenges', action: onOpenDailyChallenges, requiresAuth: true },
   ];
 
   return (
@@ -29,7 +30,8 @@ const LeftSidebar: React.FC<LeftSidebarProps> = ({ onOpenUpgrades, onOpenGloveSe
             textStyle={styles.menuButtonText}
             disabled={
               (item.id === 'upgrades' && !onOpenUpgrades) ||
-              (item.id === 'change_glove' && !onOpenGloveSelect)
+              (item.id === 'change_glove' && !onOpenGloveSelect) ||
+              (item.id === 'daily_challenges' && !onOpenDailyChallenges)
             }
           />
         ))}

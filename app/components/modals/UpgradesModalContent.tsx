@@ -154,6 +154,8 @@ export const UpgradesModalContent: React.FC<UpgradesModalContentProps> = ({
             return;
         }
 
+        console.log(`🔧 UPGRADING AUTO-CLICKER: From Level ${autoClickerCurrentLevel} to ${autoClickerCurrentLevel + 1}`);
+
         // Update state to purchase auto-clicker level
         setGameState((prev) => {
             if (!prev) return prev; // Safety check
@@ -163,6 +165,8 @@ export const UpgradesModalContent: React.FC<UpgradesModalContentProps> = ({
                 autoClickerLevel: (prev.autoClickerLevel || 0) + 1, // Increase level
             };
         });
+        
+        console.log(`✅ AUTO-CLICKER UPGRADED: New level should be ${autoClickerCurrentLevel + 1}`);
         Alert.alert("Upgrade Purchased!", `Auto-Clicker upgraded to Level ${autoClickerCurrentLevel + 1} (${nextPPS.toFixed(1)} PPS).`); // Success message
     };
 

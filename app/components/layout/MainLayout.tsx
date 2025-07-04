@@ -1,5 +1,6 @@
 import React, { ReactNode } from 'react';
 import { View, StyleSheet, useWindowDimensions, Platform } from 'react-native';
+import { WallBreakerGameState } from '@expo-monorepo/firebase';
 import LeftSidebar from './LeftSidebar';
 import RightSidebar from './RightSidebar';
 
@@ -7,12 +8,20 @@ interface MainLayoutProps {
   children: ReactNode;
   onOpenUpgrades?: () => void;
   onOpenGloveSelect?: () => void;
+  onOpenDailyChallenges?: () => void;
+  onOpenPrestigeUpgrades?: () => void;
+  onOpenLeaderboard?: () => void;
+  gameState?: WallBreakerGameState | null;
 }
 
 const MainLayout: React.FC<MainLayoutProps> = ({
   children,
   onOpenUpgrades,
   onOpenGloveSelect,
+  onOpenDailyChallenges,
+  onOpenPrestigeUpgrades,
+  onOpenLeaderboard,
+  gameState,
 }) => {
   const { width } = useWindowDimensions();
   const isMobile = width < 768;
@@ -31,12 +40,17 @@ const MainLayout: React.FC<MainLayoutProps> = ({
         <LeftSidebar
           onOpenUpgrades={onOpenUpgrades}
           onOpenGloveSelect={onOpenGloveSelect}
+          onOpenDailyChallenges={onOpenDailyChallenges}
         />
       </View>
       <View style={styles.mainContentWeb}>{children}</View>
 
       <View style={styles.rightSidebarContainerWeb}>
-        <RightSidebar />
+        <RightSidebar 
+          gameState={gameState}
+          onOpenPrestigeUpgrades={onOpenPrestigeUpgrades}
+          onOpenLeaderboard={onOpenLeaderboard}
+        />
       </View>
     </View>
   );
