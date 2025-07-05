@@ -1,7 +1,5 @@
-
-
 import React from 'react';
-import { View, StyleSheet, Text, TouchableOpacity, Alert } from 'react-native';
+import { View, StyleSheet, Text } from 'react-native';
 import { signOutUser, WallBreakerGameState } from '@expo-monorepo/firebase';
 import { Button } from '@expo-monorepo/ui';
 import { PRESTIGE_UPGRADES } from '../../constants/gameConstants';
@@ -29,23 +27,8 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
 
   return (
     <View style={styles.container}>
-      <View style={styles.profileSection}>
-        <Text style={styles.sidebarTitle}>PROFILE</Text>
-        <View style={styles.profileInfo}>
-            <Text style={styles.profileText}>User Profile Area</Text>
-        </View>
-        
-        <Button 
-            title="Logout" 
-            onPress={handleSignOut} 
-            variant="secondary" 
-            style={styles.logoutButton}
-            textStyle={styles.logoutButtonText}
-        />
-      </View>
-      
-      <View style={styles.prestigeSection}>
-        <Text style={styles.sectionTitle}>PRESTIGE SYSTEM</Text>
+      <View>
+        <Text style={styles.sidebarTitle}>PRESTIGE SYSTEM</Text>
         
         <View style={styles.prestigePointsContainer}>
           <Text style={styles.prestigePointsLabel}>💎 Prestige Points</Text>
@@ -98,6 +81,21 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
           </View>
         )}
       </View>
+
+      <View style={styles.profileSection}>
+        <Text style={styles.sectionTitle}>PROFILE</Text>
+        <View style={styles.profileInfo}>
+            <Text style={styles.profileText}>User Profile Area</Text>
+        </View>
+        
+        <Button 
+            title="Logout" 
+            onPress={handleSignOut} 
+            variant="secondary" 
+            style={styles.logoutButton}
+            textStyle={styles.logoutButtonText}
+        />
+      </View>
     </View>
   );
 };
@@ -107,11 +105,8 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#f5f5f5',
     padding: 24,
-    display: 'flex',
     flexDirection: 'column',
-  },
-  profileSection: {
-    marginBottom: 30, 
+    justifyContent: 'space-between', 
   },
   sidebarTitle: {
     fontSize: 22,
@@ -119,6 +114,11 @@ const styles = StyleSheet.create({
     marginBottom: 20,
     textAlign: 'center',
     color: '#2c3e50',
+  },
+  profileSection: {
+    paddingTop: 20,
+    borderTopWidth: 1,
+    borderTopColor: '#e0e0e0',
   },
   profileInfo: {
     marginBottom: 20,
@@ -135,14 +135,6 @@ const styles = StyleSheet.create({
   },
   logoutButtonText: {
     fontSize: 14,
-  },
-  prestigeSection: {
-    flex: 1, 
-    display: 'flex',
-    flexDirection: 'column',
-    borderTopWidth: 1,
-    borderTopColor: '#e0e0e0',
-    paddingTop: 20,
   },
   sectionTitle: {
     fontSize: 18,
@@ -169,12 +161,6 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     color: '#FF9800',
   },
-  debugHint: {
-    fontSize: 10,
-    color: '#95a5a6',
-    marginTop: 2,
-    fontStyle: 'italic',
-  },
   prestigeButtons: {
     gap: 8,
     marginBottom: 16,
@@ -187,7 +173,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   activeEffectsContainer: {
-    flex: 1,
   },
   activeEffectsTitle: {
     fontSize: 14,
