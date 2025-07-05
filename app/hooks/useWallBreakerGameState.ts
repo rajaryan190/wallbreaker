@@ -6,6 +6,7 @@ import {
   WallBreakerGameState,
   DEFAULT_WALLBREAKER_GAME_STATE // This is imported from the shared firebase package
 } from '@expo-monorepo/firebase';
+import { refreshChallengesIfNeeded } from '../utils/challengeRefresh';
 
 interface UseWallBreakerGameStateResult {
   gameState: WallBreakerGameState | null;
@@ -59,8 +60,25 @@ export function useWallBreakerGameState(userId: string | null): UseWallBreakerGa
           }
         }
         
-        setGameState(state);
-        // console.log('useWallBreakerGameState: Game state loaded/initialized:', state); // Can be noisy
+        // Refresh daily challenges if needed
+        console.log('🔄 About to refresh challenges if needed...');
+        console.log('📊 Current state challenges count:', state.dailyChallenges.challenges.length);
+        console.log('💎 Current prestige points:', state.prestigePoints);
+        
+        const stateWithRefreshedChallenges = refreshChallengesIfNeeded(state);
+        if (stateWithRefreshedChallenges !== state) {
+          console.log('🔄 Daily challenges refreshed');
+          await saveWallBreakerGameState(userId, stateWithRefreshedChallenges);
+          setGameState(stateWithRefreshedChallenges);
+        } else {
+          console.log('✅ No challenge refresh needed');
+          setGameState(stateWithRefreshedChallenges);
+        }
+        
+        // Additional logging for debugging
+        console.log('✅ Game state loaded - challenges:', stateWithRefreshedChallenges.dailyChallenges.challenges.length, 'prestige points:', stateWithRefreshedChallenges.prestigePoints);
+        console.log('📋 Active challenges:', stateWithRefreshedChallenges.dailyChallenges.challenges.map(c => `${c.title} (${c.completed ? 'DONE' : 'PENDING'})`));
+        console.log('📈 Challenge progress:', stateWithRefreshedChallenges.challengeProgress);
       } catch (err) {
         console.error('useWallBreakerGameState: ❌ Error loading game state:', err);
         Alert.alert('Load Error', 'Could not load Wall Breaker game state. Using default.');

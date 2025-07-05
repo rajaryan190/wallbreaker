@@ -9,12 +9,14 @@ interface DailyChallengesModalContentProps {
   onClose: () => void;
   gameState: WallBreakerGameState;
   setGameState: React.Dispatch<React.SetStateAction<WallBreakerGameState | null>>;
+  saveState?: (stateToSave: WallBreakerGameState) => Promise<void>;
 }
 
 export const DailyChallengesModalContent: React.FC<DailyChallengesModalContentProps> = ({
   onClose,
   gameState,
   setGameState,
+  saveState,
 }) => {
   if (!gameState) {
     return (
@@ -63,6 +65,12 @@ export const DailyChallengesModalContent: React.FC<DailyChallengesModalContentPr
     const progress = gameState.challengeProgress[challenge.id] || 0;
     const isCompleted = challenge.completed;
 
+    console.log(`🎯 Rendering challenge card: ${challenge.title}`);
+    console.log(`  - ID: ${challenge.id}`);
+    console.log(`  - Progress: ${progress}/${challenge.target}`);
+    console.log(`  - Completed: ${isCompleted}`);
+    console.log(`  - Type: ${challenge.type}`);
+
     return (
       <View key={challenge.id} style={[styles.challengeCard, isCompleted && styles.completedCard]}>
         <View style={styles.challengeHeader}>
@@ -104,7 +112,7 @@ export const DailyChallengesModalContent: React.FC<DailyChallengesModalContentPr
 
       <View style={styles.summaryContainer}>
         <View style={styles.prestigeDisplay}>
-          <Text style={styles.prestigeLabel}>💎 Total Available:</Text>
+          <Text style={styles.prestigeLabel}>�� Total Available:</Text>
           <Text style={styles.prestigeValue}>{totalPrestigeEarned}/{totalPrestigeEarnable} PP</Text>
         </View>
         

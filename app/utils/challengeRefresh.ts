@@ -21,8 +21,10 @@ export function checkAndRefreshChallenges(
 ): ChallengeRefreshResult {
   const { dailyChallenges } = gameState;
   
-  // Check if refresh is needed
-  if (!shouldRefreshChallenges(dailyChallenges.lastRefresh, currentTime)) {
+  // Always refresh if no challenges exist or lastRefresh is 0
+  if (dailyChallenges.challenges.length === 0 || dailyChallenges.lastRefresh === 0) {
+    console.log('🔄 No challenges found or never refreshed, forcing refresh...');
+  } else if (!shouldRefreshChallenges(dailyChallenges.lastRefresh, currentTime)) {
     return { needsRefresh: false };
   }
 
@@ -72,6 +74,8 @@ export function initializeChallenges(
 ): WallBreakerGameState {
   // If already has challenges, don't reinitialize
   if (gameState.dailyChallenges.challenges.length > 0) {
+    console.log('✅ Challenges already exist, not reinitializing. Current count:', gameState.dailyChallenges.challenges.length);
+    console.log('📋 Current challenges:', gameState.dailyChallenges.challenges.map(c => `${c.title} (${c.completed ? 'DONE' : 'PENDING'})`));
     return gameState;
   }
 
@@ -80,6 +84,8 @@ export function initializeChallenges(
   // Determine which challenge set should be active
   const activeSetNumber = getActiveChallengeSet(new Date(currentTime));
   const challengeSet = getChallengeSet(activeSetNumber);
+
+  console.log('📅 Active challenge set:', activeSetNumber, 'Date:', new Date(currentTime).toLocaleDateString());
 
   // Create fresh challenges
   const freshChallenges: DailyChallenge[] = challengeSet.map(challenge => ({
@@ -93,7 +99,7 @@ export function initializeChallenges(
     initialProgress[challenge.id] = 0;
   });
 
-  return {
+  const initializedState = {
     ...gameState,
     dailyChallenges: {
       currentSet: activeSetNumber,
@@ -102,6 +108,15 @@ export function initializeChallenges(
     },
     challengeProgress: initialProgress,
   };
+  
+  console.log('✅ Daily challenges initialized successfully:', {
+    challengeCount: freshChallenges.length,
+    setNumber: activeSetNumber,
+    challengeIds: freshChallenges.map(c => c.id),
+    challengeTitles: freshChallenges.map(c => c.title)
+  });
+  
+  return initializedState;
 }
 
 // Get time remaining until next refresh (for UI display)
@@ -150,4 +165,54 @@ export function getChallengeStats(gameState: WallBreakerGameState): {
     earnedPrestigePoints,
     completionPercentage,
   };
+}
+
+// Refresh daily challenges if it's time (new day)
+export function refreshChallengesIfNeeded(
+  gameState: WallBreakerGameState,
+  currentTime: number = Date.now()
+): WallBreakerGameState {
+  console.log('🔄 refreshChallengesIfNeeded called');
+  console.log(`📅 Current time: ${new Date(currentTime).toISOString()}`);
+  console.log(`📅 Last refresh: ${new Date(gameState.dailyChallenges.lastRefresh).toISOString()}`);
+  
+  // First, initialize challenges if none exist
+  if (gameState.dailyChallenges.challenges.length === 0) {
+    console.log('🆕 No challenges found, initializing...');
+    return initializeChallenges(gameState, currentTime);
+  }
+
+  // Check if challenges need refresh (24 hour cycle)
+  const needsRefresh = shouldRefreshChallenges(gameState.dailyChallenges.lastRefresh, currentTime);
+  console.log(`🔍 Needs refresh: ${needsRefresh}`);
+  
+  if (!needsRefresh) {
+    console.log('✅ No refresh needed, returning existing challenges');
+    return gameState;
+  }
+
+  console.log('🔄 Refreshing challenges...');
+
+  // Get the active challenge set for current day
+  const activeSetNumber = getActiveChallengeSet(new Date(currentTime));
+  const activeChallenges = getChallengeSet(activeSetNumber);
+  
+  console.log(`📋 Active challenge set: ${activeSetNumber}`);
+  console.log(`📋 Challenge count: ${activeChallenges.length}`);
+  activeChallenges.forEach((challenge, index) => {
+    console.log(`  ${index + 1}. ${challenge.title} (${challenge.id}) - Target: ${challenge.target}`);
+  });
+
+  const refreshedState: WallBreakerGameState = {
+    ...gameState,
+    dailyChallenges: {
+      currentSet: activeSetNumber,
+      challenges: activeChallenges.map(challenge => ({ ...challenge, completed: false })),
+      lastRefresh: currentTime,
+    },
+    challengeProgress: {}, // Reset all progress when challenges refresh
+  };
+
+  console.log('✅ Challenges refreshed successfully');
+  return refreshedState;
 } 

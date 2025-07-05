@@ -98,6 +98,12 @@ export interface WallBreakerGameState {
   prestigeUpgrades: {
     [upgradeId: string]: number; // level purchased (0 = not purchased)
   };
+  
+  // --- Prestige Effects Tracking ---
+  durabilityImmunityLevelsRemaining?: number; // Levels remaining for glove durability immunity
+  
+  // --- Speed Running Tracking ---
+  currentWallStartTime?: number; // Timestamp when current wall started being attacked
 }
 
 // Default state for new WallBreaker players (matches GDD start)
@@ -123,7 +129,7 @@ export const DEFAULT_WALLBREAKER_GAME_STATE: WallBreakerGameState = {
   version: 1, // Keep version 1 for now
   
   // --- Daily Challenges System Default Values ---
-  prestigePoints: 0,
+  prestigePoints: 0, // Start with 0 for real gameplay
   dailyChallenges: {
     currentSet: 1, // Start with set A
     challenges: [], // Will be populated by challenge refresh mechanism
@@ -131,6 +137,9 @@ export const DEFAULT_WALLBREAKER_GAME_STATE: WallBreakerGameState = {
   },
   challengeProgress: {},
   prestigeUpgrades: {},
+  
+  // --- Prestige Effects Tracking ---
+  durabilityImmunityLevelsRemaining: 0, // Start with no immunity
 };
 
 export function initializeFirebaseClient(

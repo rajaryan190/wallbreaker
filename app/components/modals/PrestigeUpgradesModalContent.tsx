@@ -1,78 +1,131 @@
 // apps/wallBreaker/app/components/modals/PrestigeUpgradesModalContent.tsx
+
+// NOTE: This modal handles prestige upgrade purchases with proper async state management.
+// The purchase flow ensures PP is deducted, upgrades are applied, and state is saved to Firebase.
+
 import React from 'react';
-import { View, StyleSheet, ScrollView, Alert } from 'react-native';
+import { View, StyleSheet, ScrollView, Alert, TouchableOpacity } from 'react-native';
 import { Text, Button } from '@expo-monorepo/ui';
 import { WallBreakerGameState } from '@expo-monorepo/firebase';
 import { PRESTIGE_UPGRADES, PrestigeUpgrade } from '../../constants/gameConstants';
+import { applyPrestigeUpgradeEffect } from '../../utils/prestigeEffects';
 
 interface PrestigeUpgradesModalContentProps {
   onClose: () => void;
-  gameState: WallBreakerGameState;
+  gameState: WallBreakerGameState | null;
   setGameState: React.Dispatch<React.SetStateAction<WallBreakerGameState | null>>;
+  saveState?: (stateToSave: WallBreakerGameState) => Promise<void>;
 }
 
 export const PrestigeUpgradesModalContent: React.FC<PrestigeUpgradesModalContentProps> = ({
   onClose,
   gameState,
   setGameState,
+  saveState,
 }) => {
   if (!gameState) {
+    console.log('⚠️ [DEBUG] PrestigeUpgradesModalContent: gameState is null');
     return (
       <View style={styles.modalView}>
         <Text>Loading upgrades...</Text>
+        <Button title="Close" onPress={onClose} />
       </View>
     );
   }
 
+  console.log('🔍 [DEBUG] PrestigeUpgradesModalContent rendered with gameState:', {
+    pp: gameState.prestigePoints,
+    upgrades: gameState.prestigeUpgrades
+  });
+
   const handlePurchaseUpgrade = (upgrade: PrestigeUpgrade) => {
+    console.log(`🛒 [DEBUG] ===== PURCHASE BUTTON CLICKED =====`);
+    console.log(`🛒 [DEBUG] Upgrade:`, upgrade.name);
+    console.log(`🛒 [DEBUG] Cost:`, upgrade.cost);
+    console.log(`🛒 [DEBUG] Player PP:`, gameState.prestigePoints);
+    console.log(`🛒 [DEBUG] Function called successfully!`);
+    
     const currentLevel = gameState.prestigeUpgrades[upgrade.id] || 0;
     
-    // Check if already purchased (most upgrades are single purchase)
+    // Check if already purchased
     if (currentLevel > 0) {
-      Alert.alert("Already Purchased", `You already own ${upgrade.name}.`);
+      console.log(`❌ [DEBUG] Already purchased: ${upgrade.name}`);
+      alert(`Already Purchased: You already own ${upgrade.name}.`);
       return;
     }
 
     // Check if player has enough prestige points
     if (gameState.prestigePoints < upgrade.cost) {
-      Alert.alert(
-        "Insufficient Prestige Points", 
-        `${upgrade.name} costs ${upgrade.cost} PP. You have ${gameState.prestigePoints} PP.`
-      );
+      console.log(`❌ [DEBUG] Insufficient PP for ${upgrade.name}: ${gameState.prestigePoints}/${upgrade.cost}`);
+      alert(`Insufficient Prestige Points: ${upgrade.name} costs ${upgrade.cost} PP. You have ${gameState.prestigePoints} PP.`);
+      return;
+    }
+    
+    console.log(`✅ [DEBUG] Purchase validation passed for ${upgrade.name}`);
+    
+    // Use browser confirm instead of Alert.alert for web compatibility
+    const confirmed = confirm(`Purchase ${upgrade.name} for ${upgrade.cost} PP?\n\n${upgrade.description}`);
+    
+    if (!confirmed) {
+      console.log('❌ [DEBUG] Purchase cancelled by user');
       return;
     }
 
-    // Confirm purchase
-    Alert.alert(
-      "Confirm Purchase",
-      `Purchase ${upgrade.name} for ${upgrade.cost} PP?\n\n${upgrade.description}`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Purchase",
-          onPress: () => {
-            setGameState(prev => {
-              if (!prev) return prev;
-              return {
-                ...prev,
-                prestigePoints: prev.prestigePoints - upgrade.cost,
-                prestigeUpgrades: {
-                  ...prev.prestigeUpgrades,
-                  [upgrade.id]: (prev.prestigeUpgrades[upgrade.id] || 0) + 1,
-                },
-              };
-            });
-            Alert.alert("Purchase Successful!", `${upgrade.name} has been unlocked!`);
-          },
+    console.log(`💳 [DEBUG] Processing purchase for ${upgrade.name}...`);
+    
+    try {
+      console.log(`📝 [DEBUG] Updating game state...`);
+      
+      // Calculate the new state
+      const updatedState = {
+        ...gameState,
+        prestigePoints: gameState.prestigePoints - upgrade.cost,
+        prestigeUpgrades: {
+          ...gameState.prestigeUpgrades,
+          [upgrade.id]: (gameState.prestigeUpgrades[upgrade.id] || 0) + 1,
         },
-      ]
-    );
+      };
+      
+      console.log(`✅ [DEBUG] State calculated: PP=${updatedState.prestigePoints}, Upgrades:`, updatedState.prestigeUpgrades);
+      
+      // Apply the prestige effect
+      const finalState = applyPrestigeUpgradeEffect(updatedState, upgrade.id);
+      console.log(`🎯 [DEBUG] Prestige effect applied for ${upgrade.id}`);
+      
+      // Update the state in React
+      setGameState(finalState);
+      console.log(`📱 [DEBUG] React state updated`);
+      
+      // Save to Firebase if saveState is provided
+      if (saveState) {
+        console.log(`💾 [DEBUG] Saving to Firebase...`);
+        saveState(finalState).then(() => {
+          console.log('✅ [DEBUG] Saved to Firebase successfully');
+        }).catch((error) => {
+          console.error('❌ [DEBUG] Firebase save error:', error);
+        });
+      } else {
+        console.log(`⚠️ [DEBUG] No saveState function provided`);
+      }
+      
+      console.log(`🎉 [DEBUG] Purchase completed successfully for ${upgrade.name}`);
+      alert(`Purchase Successful! ${upgrade.name} has been unlocked!\n\n${upgrade.description}`);
+    } catch (error) {
+      console.error('❌ [DEBUG] Failed to complete purchase:', error);
+      alert('Purchase Error: Failed to complete purchase. Please try again.');
+    }
   };
 
   const renderUpgradeCard = (upgrade: PrestigeUpgrade) => {
     const currentLevel = gameState.prestigeUpgrades[upgrade.id] || 0;
     const isPurchased = currentLevel > 0;
     const canAfford = gameState.prestigePoints >= upgrade.cost;
+
+    console.log(`🔍 Rendering upgrade card for ${upgrade.name}:`);
+    console.log(`  - Current level: ${currentLevel}`);
+    console.log(`  - Is purchased: ${isPurchased}`);
+    console.log(`  - Player PP: ${gameState.prestigePoints}, Cost: ${upgrade.cost}`);
+    console.log(`  - Can afford: ${canAfford}`);
 
     return (
       <View key={upgrade.id} style={[styles.upgradeCard, isPurchased && styles.purchasedCard]}>
@@ -97,15 +150,34 @@ export const PrestigeUpgradesModalContent: React.FC<PrestigeUpgradesModalContent
         
         {!isPurchased && (
           <View style={styles.purchaseButtonContainer}>
-            <Button
-              title={`Purchase - ${upgrade.cost} PP`}
-              onPress={() => handlePurchaseUpgrade(upgrade)}
-              disabled={!canAfford}
+            <TouchableOpacity
               style={[
-                styles.purchaseButton,
-                !canAfford && styles.disabledButton
+                styles.touchablePurchaseButton,
+                !canAfford && styles.touchableDisabledButton
               ]}
-            />
+              onPress={() => {
+                console.log(`🛒 [DEBUG] TouchableOpacity pressed for ${upgrade.name} - canAfford: ${canAfford}`);
+                if (canAfford) {
+                  handlePurchaseUpgrade(upgrade);
+                } else {
+                  console.log(`🛒 [DEBUG] Button disabled - not enough PP`);
+                  alert(`You need ${upgrade.cost - gameState.prestigePoints} more PP to purchase this upgrade`);
+                }
+              }}
+              disabled={!canAfford}
+            >
+              <Text style={[
+                styles.touchablePurchaseButtonText,
+                !canAfford && styles.touchableDisabledButtonText
+              ]}>
+                {canAfford ? `Purchase - ${upgrade.cost} PP` : `Need ${upgrade.cost - gameState.prestigePoints} more PP`}
+              </Text>
+            </TouchableOpacity>
+            {!canAfford && (
+              <Text style={styles.insufficientFundsText}>
+                You need {upgrade.cost - gameState.prestigePoints} more PP to purchase this upgrade
+              </Text>
+            )}
           </View>
         )}
       </View>
@@ -124,6 +196,76 @@ export const PrestigeUpgradesModalContent: React.FC<PrestigeUpgradesModalContent
           <Text style={styles.prestigePointsLabel}>💎 Available Points:</Text>
           <Text style={styles.prestigePointsValue}>{gameState.prestigePoints} PP</Text>
         </View>
+        
+        {/* Temporary test button for debugging */}
+        {__DEV__ && (
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
+            <Button
+              title="🧪 Test: Add 5 PP"
+              onPress={() => {
+                console.log('🧪 [DEBUG] Adding 5 PP for testing');
+                setGameState(prev => {
+                  if (!prev) return prev;
+                  const newState = {
+                    ...prev,
+                    prestigePoints: prev.prestigePoints + 5,
+                  };
+                  console.log('🧪 [DEBUG] PP updated:', prev.prestigePoints, '->', newState.prestigePoints);
+                  return newState;
+                });
+              }}
+              variant="outline"
+              size="small"
+            />
+            <TouchableOpacity
+              style={{
+                backgroundColor: '#FF5722',
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderRadius: 8,
+                alignItems: 'center',
+              }}
+              onPress={() => {
+                console.log('🧪 [DEBUG] Simple TouchableOpacity test clicked!');
+                alert('TouchableOpacity test works!');
+              }}
+            >
+              <Text style={{ color: 'white', fontSize: 12, fontWeight: 'bold' }}>
+                Test Touch
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={{
+                backgroundColor: '#4CAF50',
+                paddingHorizontal: 12,
+                paddingVertical: 8,
+                borderRadius: 8,
+                alignItems: 'center',
+              }}
+              onPress={() => {
+                console.log('🧪 [DEBUG] Direct state test clicked!');
+                setGameState(prev => {
+                  if (!prev) return prev;
+                  console.log('🧪 [DEBUG] Direct state test - deducting 5 PP and adding Iron Endurance');
+                  return {
+                    ...prev,
+                    prestigePoints: Math.max(0, prev.prestigePoints - 5),
+                    prestigeUpgrades: {
+                      ...prev.prestigeUpgrades,
+                      iron_endurance: 1,
+                    },
+                    durabilityImmunityLevelsRemaining: 2,
+                  };
+                });
+                alert('Direct state test completed! Check if Iron Endurance appears.');
+              }}
+            >
+              <Text style={{ color: 'white', fontSize: 12, fontWeight: 'bold' }}>
+                Direct Test
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
       </View>
 
       {ownedUpgrades.length > 0 && (
@@ -302,7 +444,7 @@ const styles = StyleSheet.create({
     color: 'white',
   },
   purchaseButtonContainer: {
-    marginTop: 8,
+    marginTop: 'auto',
   },
   purchaseButton: {
     backgroundColor: '#2196F3',
@@ -313,5 +455,31 @@ const styles = StyleSheet.create({
   },
   actionButtons: {
     marginTop: 'auto',
+  },
+  insufficientFundsText: {
+    fontSize: 12,
+    color: '#FF5722',
+    marginTop: 8,
+    textAlign: 'center',
+  },
+  touchablePurchaseButton: {
+    backgroundColor: '#2196F3',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  touchablePurchaseButtonText: {
+    fontSize: 16,
+    fontWeight: 'bold',
+    color: 'white',
+  },
+  touchableDisabledButton: {
+    backgroundColor: '#cccccc',
+    opacity: 0.6,
+  },
+  touchableDisabledButtonText: {
+    color: '#999',
   },
 }); 

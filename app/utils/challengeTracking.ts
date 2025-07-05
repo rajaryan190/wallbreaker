@@ -19,6 +19,10 @@ export function trackChallengeProgress(
   challengeType: ChallengeType,
   value: number
 ): ChallengeTrackingResult {
+  console.log(`🎯 trackChallengeProgress called: type=${challengeType}, value=${value}`);
+  console.log(`📊 Current challenges:`, gameState.dailyChallenges.challenges.length);
+  console.log(`📈 Current progress state:`, gameState.challengeProgress);
+  
   const updatedGameState = { ...gameState };
   const completedChallenges: ChallengeUpdate[] = [];
 
@@ -27,9 +31,16 @@ export function trackChallengeProgress(
     challenge => challenge.type === challengeType && !challenge.completed
   );
 
+  console.log(`🔍 Found ${relevantChallenges.length} relevant challenges for type ${challengeType}`);
+  relevantChallenges.forEach(challenge => {
+    console.log(`  - ${challenge.title} (${challenge.id}): progress ${gameState.challengeProgress[challenge.id] || 0}/${challenge.target}`);
+  });
+
   for (const challenge of relevantChallenges) {
     const currentProgress = updatedGameState.challengeProgress[challenge.id] || 0;
     const newProgress = Math.min(currentProgress + value, challenge.target);
+    
+    console.log(`📝 Updating challenge ${challenge.title}: ${currentProgress} + ${value} = ${newProgress}/${challenge.target}`);
     
     // Update progress
     updatedGameState.challengeProgress = {
@@ -61,7 +72,7 @@ export function trackChallengeProgress(
         prestigePointsEarned: challenge.reward,
       });
 
-      console.log(`🏆 Challenge completed: ${challenge.title} (+${challenge.reward} PP)`);
+      console.log(`🏆 Challenge completed: ${challenge.title} (+${challenge.reward} PP) - Total PP: ${updatedGameState.prestigePoints}`);
     } else if (value > 0) {
       // Track progress update
       completedChallenges.push({
@@ -70,9 +81,12 @@ export function trackChallengeProgress(
         completed: false,
         prestigePointsEarned: 0,
       });
+      
+      console.log(`📊 Progress updated for ${challenge.title}: ${newProgress}/${challenge.target}`);
     }
   }
 
+  console.log(`✅ trackChallengeProgress complete: ${completedChallenges.length} challenge updates`);
   return {
     updatedGameState,
     completedChallenges,
@@ -101,6 +115,7 @@ export function trackBPEarned(gameState: WallBreakerGameState, bpAmount: number)
 
 // Track manual punches
 export function trackManualPunch(gameState: WallBreakerGameState): ChallengeTrackingResult {
+  console.log('👊 trackManualPunch called - tracking precision strikes');
   return trackChallengeProgress(gameState, ChallengeType.PRECISION_STRIKES, 1);
 }
 

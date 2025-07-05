@@ -1,232 +1,110 @@
 // apps/wallBreaker/app/utils/prestigeEffects.ts
 import { WallBreakerGameState } from '@expo-monorepo/firebase';
 
-export interface PrestigeEffects {
-  bpMultiplier: number; // Speed Demon effect
-  autoClickerDamageMultiplier: number; // Power Clicker effect
-  critChanceBonus: number; // Critical Master effect
-  hasGoldenGloves: boolean; // Golden Gloves cosmetic
-  timeWarpActive: boolean; // Time Warp ability
-  timeWarpRemaining: number; // Time remaining for Time Warp in ms
-}
+// Check if durability immunity is active
+export const hasDurabilityImmunity = (gameState: WallBreakerGameState): boolean => {
+  return (gameState.durabilityImmunityLevelsRemaining || 0) > 0;
+};
 
-// Get all active prestige effects from game state
-export function getActivePrestigeEffects(gameState: WallBreakerGameState): PrestigeEffects {
-  const effects: PrestigeEffects = {
-    bpMultiplier: 1.0,
-    autoClickerDamageMultiplier: 1.0,
-    critChanceBonus: 0.0,
-    hasGoldenGloves: false,
-    timeWarpActive: false,
-    timeWarpRemaining: 0,
-  };
-
-  // Check Speed Demon (BP gain multiplier)
+// Get BP gain multiplier from prestige upgrades
+export const getBPMultiplier = (gameState: WallBreakerGameState): number => {
+  let multiplier = 1.0;
+  
+  // Speed Demon: +25% BP gain
   if (gameState.prestigeUpgrades['speed_demon'] > 0) {
-    effects.bpMultiplier = 1.25; // +25% BP gain
+    multiplier *= 1.25;
+    console.log('💎 Speed Demon active: BP multiplier = 1.25x');
   }
+  
+  return multiplier;
+};
 
-  // Check Power Clicker (auto-clicker damage multiplier)
+// Get auto-clicker damage multiplier from prestige upgrades
+export const getAutoClickerDamageMultiplier = (gameState: WallBreakerGameState): number => {
+  let multiplier = 1.0;
+  
+  // Power Clicker: +50% auto-clicker damage
   if (gameState.prestigeUpgrades['power_clicker'] > 0) {
-    effects.autoClickerDamageMultiplier = 1.5; // +50% auto-clicker damage
+    multiplier *= 1.5;
+    console.log('💎 Power Clicker active: Auto-clicker damage multiplier = 1.5x');
   }
+  
+  return multiplier;
+};
 
-  // Check Critical Master (crit chance bonus)
+// Get critical hit chance bonus from prestige upgrades
+export const getCritChanceBonus = (gameState: WallBreakerGameState): number => {
+  let bonus = 0.0;
+  
+  // Critical Master: +10% crit chance
   if (gameState.prestigeUpgrades['critical_master'] > 0) {
-    effects.critChanceBonus = 0.1; // +10% crit chance
-  }
-
-  // Check Golden Gloves (cosmetic)
-  if (gameState.prestigeUpgrades['golden_gloves'] > 0) {
-    effects.hasGoldenGloves = true;
-  }
-
-  // Check Time Warp (temporary ability)
-  // Note: Time Warp implementation would require additional state tracking
-  // For now, we'll implement the basic structure
-  if (gameState.prestigeUpgrades['time_warp'] > 0) {
-    // In a full implementation, you'd track active time warp sessions
-    // For now, we'll just note that the ability is available
-    effects.timeWarpActive = false; // Would be true during active time warp
-    effects.timeWarpRemaining = 0; // Would track remaining time
-  }
-
-  return effects;
-}
-
-// Apply BP multiplier from prestige effects
-export function applyBPMultiplier(baseBP: number, effects: PrestigeEffects): number {
-  return Math.floor(baseBP * effects.bpMultiplier);
-}
-
-// Apply auto-clicker damage multiplier
-export function applyAutoClickerDamageMultiplier(baseDamage: number, effects: PrestigeEffects): number {
-  let multiplier = effects.autoClickerDamageMultiplier;
-  
-  // If Time Warp is active, double the multiplier effect
-  if (effects.timeWarpActive) {
-    multiplier *= 2.0;
+    bonus += 0.1;
+    console.log('💎 Critical Master active: Crit chance bonus = +10%');
   }
   
-  return Math.floor(baseDamage * multiplier);
-}
+  return bonus;
+};
 
-// Apply critical chance bonus
-export function applyCritChanceBonus(baseCritChance: number, effects: PrestigeEffects): number {
-  return Math.min(1.0, baseCritChance + effects.critChanceBonus); // Cap at 100%
-}
-
-// Calculate punch damage with prestige effects
-export function calculatePunchDamageWithPrestige(
-  baseDamage: number,
-  critChance: number,
-  critMultiplier: number,
-  isAutoClicker: boolean,
-  effects: PrestigeEffects
-): {
-  damage: number;
-  isCrit: boolean;
-  appliedEffects: string[];
-} {
-  const appliedEffects: string[] = [];
-  let finalDamage = baseDamage;
-
-  // Apply auto-clicker damage multiplier if applicable
-  if (isAutoClicker && effects.autoClickerDamageMultiplier > 1.0) {
-    finalDamage = applyAutoClickerDamageMultiplier(finalDamage, effects);
-    appliedEffects.push(`Power Clicker (+${Math.round((effects.autoClickerDamageMultiplier - 1) * 100)}%)`);
-  }
-
-  // Apply critical chance bonus
-  const modifiedCritChance = applyCritChanceBonus(critChance, effects);
-  if (effects.critChanceBonus > 0) {
-    appliedEffects.push(`Critical Master (+${Math.round(effects.critChanceBonus * 100)}% crit)`);
-  }
-
-  // Roll for critical hit
-  const isCrit = Math.random() < modifiedCritChance;
-  if (isCrit) {
-    finalDamage = Math.floor(finalDamage * critMultiplier);
-    appliedEffects.push(`Critical Hit (${critMultiplier}x)`);
-  }
-
-  // Apply Time Warp effects if active
-  if (effects.timeWarpActive) {
-    appliedEffects.push('Time Warp Active');
-  }
-
-  return {
-    damage: finalDamage,
-    isCrit,
-    appliedEffects,
-  };
-}
-
-// Calculate BP reward with prestige effects
-export function calculateBPRewardWithPrestige(baseBP: number, effects: PrestigeEffects): {
-  bp: number;
-  appliedEffects: string[];
-} {
-  const appliedEffects: string[] = [];
-  let finalBP = baseBP;
-
-  // Apply BP multiplier
-  if (effects.bpMultiplier > 1.0) {
-    finalBP = applyBPMultiplier(finalBP, effects);
-    appliedEffects.push(`Speed Demon (+${Math.round((effects.bpMultiplier - 1) * 100)}% BP)`);
-  }
-
-  return {
-    bp: finalBP,
-    appliedEffects,
-  };
-}
-
-// Get cosmetic effects for UI
-export function getCosmeticEffects(effects: PrestigeEffects): {
-  hasGoldenGloves: boolean;
-  glowEffect: boolean;
-  specialAnimations: string[];
-} {
-  const specialAnimations: string[] = [];
-
-  if (effects.hasGoldenGloves) {
-    specialAnimations.push('golden_glow');
-  }
-
-  if (effects.timeWarpActive) {
-    specialAnimations.push('time_warp_particles');
-  }
-
-  return {
-    hasGoldenGloves: effects.hasGoldenGloves,
-    glowEffect: effects.hasGoldenGloves || effects.timeWarpActive,
-    specialAnimations,
-  };
-}
-
-// Time Warp ability management
-export interface TimeWarpState {
-  available: boolean;
-  active: boolean;
-  remainingTime: number; // in milliseconds
-  lastUsed: number; // timestamp
-  cooldownRemaining: number; // in milliseconds
-}
-
-export function getTimeWarpState(gameState: WallBreakerGameState): TimeWarpState {
-  const hasUpgrade = gameState.prestigeUpgrades['time_warp'] > 0;
+// Apply prestige effect when upgrade is purchased
+export const applyPrestigeUpgradeEffect = (
+  gameState: WallBreakerGameState, 
+  upgradeId: string
+): WallBreakerGameState => {
+  const updatedState = { ...gameState };
   
-  if (!hasUpgrade) {
-    return {
-      available: false,
-      active: false,
-      remainingTime: 0,
-      lastUsed: 0,
-      cooldownRemaining: 0,
-    };
+  // Apply specific effects based on upgrade ID
+  switch (upgradeId) {
+    case 'iron_endurance':
+      // Grant 2 levels of durability immunity
+      updatedState.durabilityImmunityLevelsRemaining = 2;
+      console.log('🛡️ Iron Endurance activated! Durability immunity for 2 levels.');
+      break;
+      
+    // Other upgrades are passive and don't need immediate state changes
+    case 'speed_demon':
+      console.log('⚡ Speed Demon activated! +25% BP gain from all sources.');
+      break;
+      
+    case 'power_clicker':
+      console.log('🔥 Power Clicker activated! Auto-clicker +50% damage.');
+      break;
+      
+    case 'critical_master':
+      console.log('💥 Critical Master activated! +10% crit chance for all gloves.');
+      break;
+      
+    case 'golden_gloves':
+      console.log('👑 Golden Gloves activated! Cosmetic effects applied.');
+      break;
+      
+    case 'time_warp':
+      console.log('⏰ Time Warp activated! Daily ability unlocked.');
+      break;
+      
+    default:
+      console.warn('Unknown prestige upgrade effect:', upgradeId);
   }
+  
+  return updatedState;
+};
 
-  // In a full implementation, you'd track this in game state
-  // For now, return basic availability
-  const now = Date.now();
-  const oneDayMs = 24 * 60 * 60 * 1000;
+// Handle wall level progression (decrease durability immunity counter)
+export const handleWallLevelProgression = (gameState: WallBreakerGameState): WallBreakerGameState => {
+  const updatedState = { ...gameState };
   
-  // Simplified: assume last used was yesterday for demo
-  const lastUsed = now - oneDayMs - 1;
-  const cooldownRemaining = Math.max(0, oneDayMs - (now - lastUsed));
-  
-  return {
-    available: hasUpgrade && cooldownRemaining === 0,
-    active: false, // Would track active state in real implementation
-    remainingTime: 0, // Would track remaining duration
-    lastUsed,
-    cooldownRemaining,
-  };
-}
-
-// Activate Time Warp ability
-export function activateTimeWarp(gameState: WallBreakerGameState): {
-  success: boolean;
-  message: string;
-  updatedGameState?: WallBreakerGameState;
-} {
-  const timeWarpState = getTimeWarpState(gameState);
-  
-  if (!timeWarpState.available) {
-    return {
-      success: false,
-      message: timeWarpState.cooldownRemaining > 0 
-        ? `Time Warp on cooldown: ${Math.ceil(timeWarpState.cooldownRemaining / (1000 * 60 * 60))} hours remaining`
-        : 'Time Warp upgrade not owned',
-    };
+  if (updatedState.durabilityImmunityLevelsRemaining && updatedState.durabilityImmunityLevelsRemaining > 0) {
+    updatedState.durabilityImmunityLevelsRemaining -= 1;
+    console.log(`🛡️ Durability immunity: ${updatedState.durabilityImmunityLevelsRemaining} levels remaining`);
+    
+    if (updatedState.durabilityImmunityLevelsRemaining === 0) {
+      console.log('🛡️ Durability immunity expired!');
+    }
   }
+  
+  return updatedState;
+};
 
-  // In a full implementation, you'd update game state to track active time warp
-  // For now, just return success
-  return {
-    success: true,
-    message: 'Time Warp activated! Auto-clicker speed doubled for 10 minutes.',
-    updatedGameState: gameState, // Would update with time warp tracking
-  };
-} 
+// Check if player has cosmetic golden gloves effect
+export const hasGoldenGlovesCosmetic = (gameState: WallBreakerGameState): boolean => {
+  return gameState.prestigeUpgrades['golden_gloves'] > 0;
+}; 

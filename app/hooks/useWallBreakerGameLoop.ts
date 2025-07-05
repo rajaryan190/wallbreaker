@@ -7,6 +7,8 @@ import {
   AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL,
   AUTO_CLICKER_PUNCH_BP_REWARD, // Import this for auto-punch BP reward
 } from '../constants';
+import { hasDurabilityImmunity } from '../utils/prestigeEffects';
+import { trackAutoClickerUsage, trackDamageDealt, trackBPEarned } from '../utils/challengeTracking';
 
 
 // Define the interfaces and types needed for this hook, matching GameScreen's expectations
@@ -89,6 +91,11 @@ export function useWallBreakerGameLoop({
           (equippedGlovePlayerStats.durability === undefined ||
             equippedGlovePlayerStats.durability > 0) // Only punch if glove has infinite durability or not broken
         ) {
+          // Start timing for speed run challenges if not already started
+          if (!updatedState.currentWallStartTime) {
+            updatedState.currentWallStartTime = Date.now();
+            console.log('⏱️ Starting speed run timer for current wall (auto-clicker)');
+          }
           const totalAutoPunchesThisTick =
             updatedState.autoClickerLevel * AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL;
 
@@ -101,16 +108,23 @@ export function useWallBreakerGameLoop({
             if (damageDealt > 0) {
               console.log(`⚡ Auto-punch ${i + 1}/${Math.floor(totalAutoPunchesThisTick)}: ${damageDealt} damage dealt`);
 
-              // Deduct durability for auto-punches if applicable
+              // Deduct durability for auto-punches if applicable (check immunity first)
               if (
                 equippedGlovePlayerStats.durability !== undefined &&
                 equippedGlovePlayerStats.durability > 0
               ) {
-                equippedGlovePlayerStats.durability = Math.max(
-                  0,
-                  equippedGlovePlayerStats.durability - 1,
-                );
-                console.log(`🥊 Glove durability: ${equippedGlovePlayerStats.durability}/${equippedGloveDef.maxDurability}`);
+                const isDurabilityImmune = hasDurabilityImmunity(updatedState);
+                
+                if (isDurabilityImmune) {
+                  console.log('🛡️ Durability immunity active - no durability loss from auto-punch');
+                } else {
+                  equippedGlovePlayerStats.durability = Math.max(
+                    0,
+                    equippedGlovePlayerStats.durability - 1,
+                  );
+                  console.log(`🥊 Auto-punch - durability: ${equippedGlovePlayerStats.durability}/${equippedGloveDef.maxDurability}`);
+                }
+                
                 // Update the state's copy of ownedGloveTypes directly
                 updatedState.ownedGloveTypes = {
                   ...updatedState.ownedGloveTypes,
@@ -169,6 +183,16 @@ export function useWallBreakerGameLoop({
           );
         }
 
+        // --- Challenge Tracking for Auto-Clicker Usage ---
+        if (updatedState.autoClickerLevel > 0) {
+          // Track 1 second of auto-clicker usage (since this runs every second)
+          const autoClickerResult = trackAutoClickerUsage(updatedState, 1);
+          updatedState = autoClickerResult.updatedGameState;
+          
+          // Note: We don't show notifications here to avoid spam, 
+          // but the progress is tracked
+        }
+
         // --- Execute Callback if Wall Broken by Auto-Punch ---
         console.log(`🎬 End of game loop tick: wallBrokenThisTick=${wallBrokenThisTick}`);
         if (wallBrokenThisTick) {
@@ -178,8 +202,6 @@ export function useWallBreakerGameLoop({
           // and the wall advances to the next level.
           onAutoPunchWallBreak();
         }
-
-
 
         return updatedState; // Return the final updated state for the tick
       });

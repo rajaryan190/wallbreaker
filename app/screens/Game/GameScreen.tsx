@@ -44,12 +44,32 @@ import {
   AlienAlloyWall, QuantumMatricesWall, TemporalBarriersWall, BlackHoleCoreWall, ChampionsGateWall,
 } from '../../components/walls';
 
+import {
+  hasDurabilityImmunity,
+  getBPMultiplier,
+  getAutoClickerDamageMultiplier,
+  getCritChanceBonus,
+  handleWallLevelProgression,
+} from '../../utils/prestigeEffects';
+
+import {
+  trackWallDestruction,
+  trackDamageDealt,
+  trackBPEarned,
+  trackManualPunch,
+  trackSpeedRun,
+  combineChallengeUpdates,
+} from '../../utils/challengeTracking';
+import { refreshChallengesIfNeeded } from '../../utils/challengeRefresh';
+
 interface PunchImpactResult {
   newWallHp: number;
   newBp: number;
   newOwnedGloveTypes: { [gloveTypeId: string]: OwnedGloveData };
   alertInfo?: { title: string; message: string };
   wallBroken: boolean;
+  damageDealt: number; // For challenge tracking
+  bpEarned: number; // For challenge tracking
 }
 
 const processGlobalPunchImpact = (
@@ -88,19 +108,31 @@ const processGlobalPunchImpact = (
   }
 
   if (newWallHp > 0 || (newWallHp === 0 && currentGameState.currentWallHp > 0) ) {
-    if (isManualPunch) {
-      newBp += 1;
-    } else {
-      newBp += AUTO_CLICKER_PUNCH_BP_REWARD;
+    let bpReward = isManualPunch ? 1 : AUTO_CLICKER_PUNCH_BP_REWARD;
+    
+    // Apply prestige BP multiplier
+    const bpMultiplier = getBPMultiplier(currentGameState);
+    bpReward = Math.floor(bpReward * bpMultiplier);
+    
+    newBp += bpReward;
+    
+    if (bpMultiplier > 1.0) {
+      console.log(`💰 BP reward with prestige bonus: ${bpReward} (x${bpMultiplier.toFixed(2)})`);
     }
   }
 
+  // Note: Challenge tracking will be handled in the calling functions
+  // to avoid circular dependencies and ensure proper state management
   return {
     newWallHp,
     newBp,
     newOwnedGloveTypes: currentGameState.ownedGloveTypes,
     alertInfo: undefined,
     wallBroken,
+    damageDealt, // Add damage dealt for challenge tracking
+    bpEarned: (newWallHp > 0 || (newWallHp === 0 && currentGameState.currentWallHp > 0)) 
+      ? Math.floor((isManualPunch ? 1 : AUTO_CLICKER_PUNCH_BP_REWARD) * getBPMultiplier(currentGameState))
+      : 0,
   };
 };
 
@@ -156,12 +188,16 @@ export default function GameScreen({ userId }: GameScreenProps) {
     let damage = gloveDef.baseDamage;
     damage += (playerStats.damageUpgrades || 0) * (gloveDef.upgradeDamageStep || 0);
 
-    const critChanceValue = (gloveDef.baseCritChance || 0) + ((playerStats.critChanceUpgrades || 0) * (gloveDef.upgradeCritChanceStep || 0));
+    // Apply prestige crit chance bonus
+    const baseCritChance = (gloveDef.baseCritChance || 0) + ((playerStats.critChanceUpgrades || 0) * (gloveDef.upgradeCritChanceStep || 0));
+    const prestigeCritBonus = getCritChanceBonus(gameState);
+    const critChanceValue = baseCritChance + prestigeCritBonus;
     const critMultiplier = (gloveDef.baseCritMultiplier || 1);
 
     if (Math.random() < Math.max(0, Math.min(1, critChanceValue))) {
         damage *= critMultiplier;
-        console.log("CRITICAL HIT!");
+        const bonusText = prestigeCritBonus > 0 ? ` (with +${(prestigeCritBonus * 100).toFixed(1)}% prestige bonus)` : '';
+        console.log(`💥 CRITICAL HIT!${bonusText}`);
     }
 
     return Math.max(1, Math.floor(damage));
@@ -202,13 +238,23 @@ export default function GameScreen({ userId }: GameScreenProps) {
     // Add upgrade damage (also at 10% rate)
     damage += ((playerStats.damageUpgrades || 0) * (gloveDef.upgradeDamageStep || 0)) * 0.1;
 
-    // Apply critical hit chance
-    const critChanceValue = (gloveDef.baseCritChance || 0) + ((playerStats.critChanceUpgrades || 0) * (gloveDef.upgradeCritChanceStep || 0));
+    // Apply prestige auto-clicker damage multiplier
+    const autoClickerMultiplier = getAutoClickerDamageMultiplier(gameState);
+    damage *= autoClickerMultiplier;
+
+    // Apply critical hit chance (with prestige bonus)
+    const baseCritChance = (gloveDef.baseCritChance || 0) + ((playerStats.critChanceUpgrades || 0) * (gloveDef.upgradeCritChanceStep || 0));
+    const prestigeCritBonus = getCritChanceBonus(gameState);
+    const critChanceValue = baseCritChance + prestigeCritBonus;
     const critMultiplier = (gloveDef.baseCritMultiplier || 1);
     
     if (Math.random() < Math.max(0, Math.min(1, critChanceValue))) {
       damage *= critMultiplier;
-      console.log("AUTO CRITICAL HIT! Damage:", damage);
+      const multiplierText = autoClickerMultiplier > 1.0 ? ` (with ${autoClickerMultiplier.toFixed(1)}x prestige multiplier)` : '';
+      const bonusText = prestigeCritBonus > 0 ? ` (with +${(prestigeCritBonus * 100).toFixed(1)}% prestige crit bonus)` : '';
+      console.log(`⚡💥 AUTO CRITICAL HIT! Damage: ${damage}${multiplierText}${bonusText}`);
+    } else if (autoClickerMultiplier > 1.0) {
+      console.log(`⚡ Auto-punch with ${autoClickerMultiplier.toFixed(1)}x prestige multiplier! Damage: ${damage}`);
     }
 
     const finalDamage = Math.max(1, Math.floor(damage));
@@ -294,16 +340,31 @@ export default function GameScreen({ userId }: GameScreenProps) {
 
       let updatedOwnedGloveTypes = { ...prev.ownedGloveTypes };
 
+      // Start timing for speed run challenges if not already started
+      let updatedState = { ...prev, ownedGloveTypes: updatedOwnedGloveTypes };
+      if (!updatedState.currentWallStartTime) {
+        updatedState.currentWallStartTime = Date.now();
+        console.log('⏱️ Starting speed run timer for current wall');
+      }
+
+      // Apply durability loss only if not immune
       if (prev.equippedGloveTypeId &&
           updatedOwnedGloveTypes[prev.equippedGloveTypeId]) {
         const gloveData = updatedOwnedGloveTypes[prev.equippedGloveTypeId];
+        const isDurabilityImmune = hasDurabilityImmunity(prev);
+        
         if (gloveData.durability !== undefined && gloveData.durability > 0) {
-          gloveData.durability = Math.max(0, gloveData.durability - 1);
+          if (isDurabilityImmune) {
+            console.log('🛡️ Durability immunity active - no durability loss from manual punch');
+          } else {
+            gloveData.durability = Math.max(0, gloveData.durability - 1);
+            console.log(`🥊 Manual punch - durability: ${gloveData.durability}/${equippedGloveDefinition.maxDurability}`);
+          }
         }
       }
 
       const impactResult = processGlobalPunchImpact(
-        { ...prev, ownedGloveTypes: updatedOwnedGloveTypes },
+        updatedState,
         damageDealt,
         true
       );
@@ -312,12 +373,44 @@ export default function GameScreen({ userId }: GameScreenProps) {
         shouldTriggerDestruction = true;
       }
 
-      return {
-        ...prev,
+      // Apply challenge tracking for manual punch
+      let stateWithChallenges = {
+        ...updatedState,
         currentWallHp: impactResult.newWallHp,
         bp: impactResult.newBp,
         ownedGloveTypes: updatedOwnedGloveTypes,
       };
+
+      // Track manual punch challenge
+      const manualPunchResult = trackManualPunch(stateWithChallenges);
+      stateWithChallenges = manualPunchResult.updatedGameState;
+
+      // Track damage dealt challenge
+      const damageResult = trackDamageDealt(stateWithChallenges, impactResult.damageDealt);
+      stateWithChallenges = damageResult.updatedGameState;
+
+      // Track BP earned challenge
+      if (impactResult.bpEarned > 0) {
+        const bpResult = trackBPEarned(stateWithChallenges, impactResult.bpEarned);
+        stateWithChallenges = bpResult.updatedGameState;
+      }
+
+      // Show notifications for completed challenges
+      [...manualPunchResult.completedChallenges, ...damageResult.completedChallenges].forEach(challenge => {
+        if (challenge.completed) {
+          addNotification(`🏆 Challenge Complete! +${challenge.prestigePointsEarned} PP`, 'success', 5000, 'trophy-outline');
+        }
+      });
+
+      // Auto-save state after challenge tracking
+      if (manualPunchResult.completedChallenges.length > 0 || damageResult.completedChallenges.length > 0) {
+        console.log('💾 Auto-saving state after challenge updates...');
+        saveState(stateWithChallenges).catch(error => {
+          console.error('❌ Failed to auto-save after challenge tracking:', error);
+        });
+      }
+
+      return stateWithChallenges;
     });
 
     if (shouldTriggerDestruction) {
@@ -405,14 +498,48 @@ export default function GameScreen({ userId }: GameScreenProps) {
             );
         }
 
-        return {
-            ...prev,
+        // Handle wall level progression for prestige effects
+        const { currentWallStartTime, ...prevWithoutTimer } = prev;
+        let finalState: WallBreakerGameState = {
+            ...prevWithoutTimer,
             currentWallHp: nextWallHp,
             currentWallLevel: nextWallLevel,
             bp: newBp,
             ownedGloveTypes: newOwnedGloveTypes,
             autoClickerLevel: newAutoClickerLevel,
+            // currentWallStartTime is omitted (undefined) for next wall
         };
+        
+        // Apply wall progression effects (like durability immunity countdown)
+        finalState = handleWallLevelProgression(finalState);
+        
+        // Track speed run challenge if timer was running
+        if (prev.currentWallStartTime) {
+          const wallBreakTime = (Date.now() - prev.currentWallStartTime) / 1000; // Convert to seconds
+          console.log(`⏱️ Wall broken in ${wallBreakTime.toFixed(1)} seconds`);
+          const speedRunResult = trackSpeedRun(finalState, wallBreakTime);
+          finalState = speedRunResult.updatedGameState;
+          
+          // Show notification for completed speed run challenge
+          speedRunResult.completedChallenges.forEach(challenge => {
+            if (challenge.completed) {
+              addNotification(`🏆 Speed Challenge Complete! +${challenge.prestigePointsEarned} PP`, 'success', 5000, 'trophy-outline');
+            }
+          });
+        }
+        
+        // Track wall destruction challenge
+        const wallDestroyResult = trackWallDestruction(finalState);
+        finalState = wallDestroyResult.updatedGameState;
+        
+        // Show notification for completed challenges
+        wallDestroyResult.completedChallenges.forEach(challenge => {
+          if (challenge.completed) {
+            addNotification(`🏆 Challenge Complete! +${challenge.prestigePointsEarned} PP`, 'success', 5000, 'trophy-outline');
+          }
+        });
+        
+        return finalState;
     });
 
     // --- Use the outer scope variables here ---
@@ -484,6 +611,76 @@ export default function GameScreen({ userId }: GameScreenProps) {
   const openDailyChallengesModal = () => { setDailyChallengesModalVisible(true); };
   const openPrestigeUpgradesModal = () => { setPrestigeUpgradesModalVisible(true); };
   const openLeaderboardModal = () => { setLeaderboardModalVisible(true); };
+
+  // Debug function to test challenge tracking
+  const testChallengeTracking = () => {
+    console.log('🧪 Testing challenge tracking...');
+    setGameState(prev => {
+      if (!prev) return prev;
+      
+      console.log('📊 Before test - PP:', prev.prestigePoints, 'Progress:', prev.challengeProgress);
+      
+      // Test manual punch tracking with multiple punches
+      let updatedState = prev;
+      for (let i = 0; i < 5; i++) {
+        const manualResult = trackManualPunch(updatedState);
+        updatedState = manualResult.updatedGameState;
+        
+        // Show progress for each punch
+        const manualPunchProgress = updatedState.challengeProgress['manual_punches_50'] || 0;
+        console.log(`👊 Punch ${i + 1}: Progress = ${manualPunchProgress}/50`);
+        
+        // Show completed challenges
+        manualResult.completedChallenges.forEach(challenge => {
+          if (challenge.completed) {
+            addNotification(`🧪 Challenge Complete! +${challenge.prestigePointsEarned} PP`, 'success', 3000, 'trophy-outline');
+          }
+        });
+      }
+      
+      console.log('✅ After test - PP:', updatedState.prestigePoints, 'Progress:', updatedState.challengeProgress);
+      
+      // Save immediately
+      saveState(updatedState).then(() => {
+        console.log('💾 Test state saved successfully');
+      }).catch(error => {
+        console.error('❌ Failed to save test state:', error);
+      });
+      
+      return updatedState;
+    });
+  };
+
+  // Force refresh challenges for testing
+  const forceRefreshChallenges = () => {
+    console.log('🔄 Force refreshing challenges...');
+    setGameState(prev => {
+      if (!prev) return prev;
+      
+      // Force a challenge refresh by setting lastRefresh to 0
+      const stateWithOldRefresh = {
+        ...prev,
+        dailyChallenges: {
+          ...prev.dailyChallenges,
+          lastRefresh: 0
+        }
+      };
+      
+      const refreshedState = refreshChallengesIfNeeded(stateWithOldRefresh);
+      
+      console.log('🆕 New challenges loaded:', refreshedState.dailyChallenges.challenges.map((c: any) => c.title));
+      
+      // Save immediately
+      saveState(refreshedState).then(() => {
+        console.log('💾 Refreshed challenges saved');
+        addNotification('🔄 Challenges Refreshed!', 'success', 3000, 'refresh-outline');
+      }).catch(error => {
+        console.error('❌ Failed to save refreshed challenges:', error);
+      });
+      
+      return refreshedState;
+    });
+  };
 
 
   const handleGloveEquip = (gloveIdToEquip: string) => {
@@ -647,23 +844,36 @@ export default function GameScreen({ userId }: GameScreenProps) {
       onOpenPrestigeUpgrades={openPrestigeUpgradesModal}
       onOpenLeaderboard={openLeaderboardModal}
       gameState={gameState}
+      setGameState={setGameState}
     >
       <View style={styles.gameAreaContainer}>
         <View style={styles.statsBar}>
           <View style={styles.statItem}>
             <Ionicons name="server-outline" size={20} color="#FFD700" style={styles.statIcon} />
             <Text style={styles.statText}>{gameState.bp}</Text>
+            {getBPMultiplier(gameState) > 1.0 && (
+              <Text style={styles.statBonusText}>×{getBPMultiplier(gameState).toFixed(2)}</Text>
+            )}
           </View>
           {currentAutoClickerPPS > 0 && (
             <View style={styles.statItem}>
               <Ionicons name="flash-outline" size={20} color="#FF9500" style={styles.statIcon} />
               <Text style={styles.statTextSmall}>{currentAutoClickerPPS.toFixed(1)} PPS</Text>
+              {getAutoClickerDamageMultiplier(gameState) > 1.0 && (
+                <Text style={styles.statBonusText}>×{getAutoClickerDamageMultiplier(gameState).toFixed(1)}</Text>
+              )}
             </View>
           )}
           {gameState.autoClickerLevel > 0 && (
             <View style={styles.statItem}>
               <Ionicons name="rocket-outline" size={18} color="#00FF00" style={styles.statIcon} />
               <Text style={styles.statTextSmall}>Auto Lv{gameState.autoClickerLevel}</Text>
+            </View>
+          )}
+          {hasDurabilityImmunity(gameState) && (
+            <View style={styles.statItem}>
+              <Ionicons name="shield-checkmark" size={18} color="#FFD700" style={styles.statIcon} />
+              <Text style={styles.statTextSmall}>Iron Armor {gameState.durabilityImmunityLevelsRemaining}</Text>
             </View>
           )}
           <View style={styles.statItem}>
@@ -677,6 +887,21 @@ export default function GameScreen({ userId }: GameScreenProps) {
             variant="outline"
             style={styles.repairButton}
             disabled={!equippedGloveDefinition || !equippedGlovePlayerStats || equippedGlovePlayerStats.durability === undefined || equippedGlovePlayerStats.durability === equippedGloveDefinition.maxDurability}
+          />
+          <Button
+            title="🧪 Test"
+            onPress={() => {
+              // Cycle between different test functions
+              const testChoice = Math.floor(Date.now() / 5000) % 2; // Change every 5 seconds
+              if (testChoice === 0) {
+                testChallengeTracking();
+              } else {
+                forceRefreshChallenges();
+              }
+            }}
+            size="small"
+            variant="outline"
+            style={[styles.repairButton, { backgroundColor: '#FF6B6B' }]}
           />
         </View>
 
@@ -795,6 +1020,7 @@ export default function GameScreen({ userId }: GameScreenProps) {
               onClose={() => setDailyChallengesModalVisible(false)}
               gameState={gameState}
               setGameState={setGameState}
+              saveState={saveState}
             />
           </View>
         </Modal>
@@ -805,6 +1031,7 @@ export default function GameScreen({ userId }: GameScreenProps) {
               onClose={() => setPrestigeUpgradesModalVisible(false)}
               gameState={gameState}
               setGameState={setGameState}
+              saveState={saveState}
             />
           </View>
         </Modal>
@@ -856,6 +1083,15 @@ const styles = StyleSheet.create({
     color: '#E0E0E0',
     fontWeight: '500',
     textShadowColor: 'rgba(0,0,0,0.6)',
+    textShadowOffset: { width: 1, height: 1 },
+    textShadowRadius: 1,
+  },
+  statBonusText: {
+    fontSize: 11,
+    color: '#4CAF50',
+    fontWeight: 'bold',
+    marginLeft: 4,
+    textShadowColor: 'rgba(0,0,0,0.8)',
     textShadowOffset: { width: 1, height: 1 },
     textShadowRadius: 1,
   },

@@ -12,6 +12,7 @@ interface MainLayoutProps {
   onOpenPrestigeUpgrades?: () => void;
   onOpenLeaderboard?: () => void;
   gameState?: WallBreakerGameState | null;
+  setGameState?: React.Dispatch<React.SetStateAction<WallBreakerGameState | null>>;
 }
 
 const MainLayout: React.FC<MainLayoutProps> = ({
@@ -22,6 +23,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
   onOpenPrestigeUpgrades,
   onOpenLeaderboard,
   gameState,
+  setGameState,
 }) => {
   const { width } = useWindowDimensions();
   const isMobile = width < 768;
@@ -50,6 +52,7 @@ const MainLayout: React.FC<MainLayoutProps> = ({
           gameState={gameState}
           onOpenPrestigeUpgrades={onOpenPrestigeUpgrades}
           onOpenLeaderboard={onOpenLeaderboard}
+          setGameState={setGameState}
         />
       </View>
     </View>

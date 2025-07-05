@@ -1,7 +1,7 @@
 
 
 import React from 'react';
-import { View, StyleSheet, Text } from 'react-native';
+import { View, StyleSheet, Text, TouchableOpacity, Alert } from 'react-native';
 import { signOutUser, WallBreakerGameState } from '@expo-monorepo/firebase';
 import { Button } from '@expo-monorepo/ui';
 import { PRESTIGE_UPGRADES } from '../../constants/gameConstants';
@@ -10,12 +10,14 @@ interface RightSidebarProps {
   gameState?: WallBreakerGameState | null;
   onOpenPrestigeUpgrades?: () => void;
   onOpenLeaderboard?: () => void;
+  setGameState?: React.Dispatch<React.SetStateAction<WallBreakerGameState | null>>;
 }
 
 const RightSidebar: React.FC<RightSidebarProps> = ({ 
   gameState, 
   onOpenPrestigeUpgrades, 
-  onOpenLeaderboard 
+  onOpenLeaderboard,
+  setGameState
 }) => {
   const handleSignOut = async () => {
     try {
@@ -166,6 +168,12 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: 'bold',
     color: '#FF9800',
+  },
+  debugHint: {
+    fontSize: 10,
+    color: '#95a5a6',
+    marginTop: 2,
+    fontStyle: 'italic',
   },
   prestigeButtons: {
     gap: 8,
