@@ -110,7 +110,6 @@ const processGlobalPunchImpact = (
   if (newWallHp > 0 || (newWallHp === 0 && currentGameState.currentWallHp > 0) ) {
     let bpReward = isManualPunch ? 1 : AUTO_CLICKER_PUNCH_BP_REWARD;
     
-    // Apply prestige BP multiplier
     const bpMultiplier = getBPMultiplier(currentGameState);
     bpReward = Math.floor(bpReward * bpMultiplier);
     
@@ -121,15 +120,13 @@ const processGlobalPunchImpact = (
     }
   }
 
-  // Note: Challenge tracking will be handled in the calling functions
-  // to avoid circular dependencies and ensure proper state management
   return {
     newWallHp,
     newBp,
     newOwnedGloveTypes: currentGameState.ownedGloveTypes,
     alertInfo: undefined,
     wallBroken,
-    damageDealt, // Add damage dealt for challenge tracking
+    damageDealt, 
     bpEarned: (newWallHp > 0 || (newWallHp === 0 && currentGameState.currentWallHp > 0)) 
       ? Math.floor((isManualPunch ? 1 : AUTO_CLICKER_PUNCH_BP_REWARD) * getBPMultiplier(currentGameState))
       : 0,
@@ -188,7 +185,6 @@ export default function GameScreen({ userId }: GameScreenProps) {
     let damage = gloveDef.baseDamage;
     damage += (playerStats.damageUpgrades || 0) * (gloveDef.upgradeDamageStep || 0);
 
-    // Apply prestige crit chance bonus
     const baseCritChance = (gloveDef.baseCritChance || 0) + ((playerStats.critChanceUpgrades || 0) * (gloveDef.upgradeCritChanceStep || 0));
     const prestigeCritBonus = getCritChanceBonus(gameState);
     const critChanceValue = baseCritChance + prestigeCritBonus;
@@ -205,7 +201,6 @@ export default function GameScreen({ userId }: GameScreenProps) {
 
 
   const calculateAutoPunchDamage = useCallback((): number => {
-    // Early return if no auto-clicker or no equipped glove
     if (!gameState || !gameState.equippedGloveTypeId || gameState.autoClickerLevel <= 0) {
       console.log('Auto-punch: No gameState, glove, or auto-clicker level:', {
         hasGameState: !!gameState,
@@ -226,23 +221,18 @@ export default function GameScreen({ userId }: GameScreenProps) {
       return 0;
     }
 
-    // If glove is broken, auto-clicker does minimal damage
     if (playerStats.durability !== undefined && playerStats.durability <= 0) {
       console.log('Auto-punch: Glove is broken, returning minimal damage');
       return 1;
     }
 
-    // Calculate auto-punch damage (10% of manual punch damage)
     let damage = gloveDef.baseDamage * 0.1;
     
-    // Add upgrade damage (also at 10% rate)
     damage += ((playerStats.damageUpgrades || 0) * (gloveDef.upgradeDamageStep || 0)) * 0.1;
 
-    // Apply prestige auto-clicker damage multiplier
     const autoClickerMultiplier = getAutoClickerDamageMultiplier(gameState);
     damage *= autoClickerMultiplier;
 
-    // Apply critical hit chance (with prestige bonus)
     const baseCritChance = (gloveDef.baseCritChance || 0) + ((playerStats.critChanceUpgrades || 0) * (gloveDef.upgradeCritChanceStep || 0));
     const prestigeCritBonus = getCritChanceBonus(gameState);
     const critChanceValue = baseCritChance + prestigeCritBonus;
