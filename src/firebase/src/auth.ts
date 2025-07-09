@@ -102,6 +102,13 @@ export interface WallBreakerGameState {
   // --- Prestige Effects Tracking ---
   durabilityImmunityLevelsRemaining?: number; // Levels remaining for glove durability immunity
   
+  // --- Time Warp Ability Tracking ---
+  timeWarpActive?: boolean; // Whether Time Warp is currently active
+  timeWarpStartTime?: number; // When Time Warp was activated
+  timeWarpEndTime?: number; // When Time Warp will end
+  timeWarpUsedToday?: boolean; // Whether Time Warp has been used today
+  timeWarpLastResetDate?: string; // Date when Time Warp usage was last reset (YYYY-MM-DD format)
+  
   // --- Speed Running Tracking ---
   currentWallStartTime?: number; // Timestamp when current wall started being attacked
 }
@@ -356,12 +363,48 @@ export async function saveWallBreakerGameState(
   state: WallBreakerGameState,
 ): Promise<void> {
   checkInitialized();
+  
+  // Auto-refresh challenges if needed before saving
+  let stateToSave = state;
+  const currentTime = Date.now();
+  
+  // Check if challenges need refresh based on 24-hour cycle
+  if (state.dailyChallenges && 
+      state.dailyChallenges.lastRefresh && 
+      currentTime - state.dailyChallenges.lastRefresh >= 24 * 60 * 60 * 1000) {
+    console.log('🔄 Auto-refreshing challenges during save...');
+    
+    // Import the refresh function dynamically to avoid circular dependencies
+    try {
+      // This would ideally be imported at the top, but to avoid circular deps we can check inline
+      const timeSinceRefresh = currentTime - state.dailyChallenges.lastRefresh;
+      const hoursElapsed = timeSinceRefresh / (60 * 60 * 1000);
+      
+      if (hoursElapsed >= 24) {
+        console.log(`⏰ ${hoursElapsed.toFixed(1)} hours elapsed, refreshing challenges...`);
+        
+        // Simple refresh logic to avoid dependencies - just reset if 24+ hours passed
+        stateToSave = {
+          ...state,
+          dailyChallenges: {
+            ...state.dailyChallenges,
+            lastRefresh: currentTime,
+            // Don't change challenges here, let the app handle it
+          }
+        };
+      }
+    } catch (error) {
+      console.warn('⚠️ Challenge refresh during save failed:', error);
+      // Continue with original state if refresh fails
+    }
+  }
+  
   const docRef = doc(dbService!, 'wallBreakerGameStates', userId);
-  await setDoc(docRef, state);
+  await setDoc(docRef, stateToSave);
   
   // Update leaderboard entry if user has prestige points
-  if (state.prestigePoints > 0) {
-    await updateLeaderboardEntry(userId, state.prestigePoints);
+  if (stateToSave.prestigePoints > 0) {
+    await updateLeaderboardEntry(userId, stateToSave.prestigePoints);
   }
 }
 

@@ -46,7 +46,7 @@ export const WALL_DEFINITIONS: WallDefinition[] = [
     id: 'cardboard_boxes',
     level: 2,
     name: 'Cardboard Boxes',
-    hp: 75,
+    hp: 750, // Fixed: Was 75, now properly scales
     rewardBp: 15,
     unlocks: 'bag_gloves',
     color: '#D2B48C',
@@ -56,7 +56,7 @@ export const WALL_DEFINITIONS: WallDefinition[] = [
     id: 'foam_padding',
     level: 3,
     name: 'Foam Padding',
-    hp: 150,
+    hp: 1100, // Fixed: Was 150, now properly scales
     rewardBp: 25,
     unlocks: 'shadow_boxer_dummy',
     color: '#E0E0E0',
@@ -66,7 +66,7 @@ export const WALL_DEFINITIONS: WallDefinition[] = [
     id: 'cork_boards',
     level: 4,
     name: 'Cork Boards',
-    hp: 300,
+    hp: 1700, // Fixed: Was 300, now properly scales
     rewardBp: 40,
     unlocks: 'weighted_training_gloves',
     color: '#C19A6B',
@@ -76,7 +76,7 @@ export const WALL_DEFINITIONS: WallDefinition[] = [
     id: 'wooden_planks',
     level: 5,
     name: 'Wooden Planks',
-    hp: 600,
+    hp: 2500, // Fixed: Was 600, now properly scales
     rewardBp: 65,
     unlocks: 'professional_boxing_gloves',
     color: '#A0522D',
@@ -602,7 +602,7 @@ export const CHALLENGE_SET_B: DailyChallenge[] = [
     title: 'Speed Runner',
     description: 'Break a wall in under 2 minutes',
     type: ChallengeType.SPEED_RUNNER,
-    target: 1,
+    target: 120, // 2 minutes in seconds
     reward: 8,
     completed: false,
     icon: '⚡',
@@ -688,17 +688,34 @@ export const getActiveChallengeSet = (date: Date = new Date()): 1 | 2 => {
 };
 
 // Calculate next refresh time (next midnight UTC)
-export const getNextRefreshTime = (currentTime: number = Date.now()): number => {
-  const now = new Date(currentTime);
-  const nextMidnight = new Date(now);
-  nextMidnight.setUTCHours(24, 0, 0, 0); // Set to next midnight UTC
+export const getNextRefreshTime = (lastRefreshTime: number = Date.now()): number => {
+  const lastRefresh = new Date(lastRefreshTime);
+  const nextMidnight = new Date(lastRefresh);
+  
+  // Set to next midnight UTC
+  nextMidnight.setUTCDate(nextMidnight.getUTCDate() + 1);
+  nextMidnight.setUTCHours(0, 0, 0, 0);
+  
   return nextMidnight.getTime();
 };
 
 // Check if challenges need to be refreshed (24 hour cycle)
 export const shouldRefreshChallenges = (lastRefresh: number, currentTime: number = Date.now()): boolean => {
-  if (lastRefresh === 0) return true; // First time
+  if (lastRefresh === 0) {
+    console.log('🔄 First time refresh needed (lastRefresh = 0)');
+    return true; // First time
+  }
+  
   const timeSinceRefresh = currentTime - lastRefresh;
-  const twentyFourHours = 24 * 60 * 60 * 1000;
-  return timeSinceRefresh >= twentyFourHours;
+  const twentyFourHours = 24 * 60 * 60 * 1000; // 24 hours in milliseconds
+  const hoursElapsed = timeSinceRefresh / (60 * 60 * 1000);
+  
+  console.log(`⏰ shouldRefreshChallenges: ${hoursElapsed.toFixed(1)} hours elapsed since last refresh`);
+  console.log(`📅 Last refresh: ${new Date(lastRefresh).toISOString()}`);
+  console.log(`📅 Current time: ${new Date(currentTime).toISOString()}`);
+  
+  const shouldRefresh = timeSinceRefresh >= twentyFourHours;
+  console.log(`🔄 Should refresh: ${shouldRefresh}`);
+  
+  return shouldRefresh;
 };

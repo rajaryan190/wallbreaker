@@ -121,10 +121,17 @@ export function trackManualPunch(gameState: WallBreakerGameState): ChallengeTrac
 
 // Track speed running (wall break time)
 export function trackSpeedRun(gameState: WallBreakerGameState, timeInSeconds: number): ChallengeTrackingResult {
+  console.log(`⏱️ trackSpeedRun called: time=${timeInSeconds.toFixed(1)}s`);
+  
   // Speed runner challenge is completed if time is under the target
   const speedChallenges = gameState.dailyChallenges.challenges.filter(
     challenge => challenge.type === ChallengeType.SPEED_RUNNER && !challenge.completed
   );
+
+  console.log(`🔍 Found ${speedChallenges.length} speed runner challenges`);
+  speedChallenges.forEach(challenge => {
+    console.log(`  - ${challenge.title}: target ≤ ${challenge.target}s, actual: ${timeInSeconds.toFixed(1)}s`);
+  });
 
   if (speedChallenges.length === 0) {
     return { updatedGameState: gameState, completedChallenges: [] };
@@ -134,6 +141,16 @@ export function trackSpeedRun(gameState: WallBreakerGameState, timeInSeconds: nu
   const completedChallenges: ChallengeUpdate[] = [];
 
   for (const challenge of speedChallenges) {
+    // Update progress to show the best time achieved (lower is better for speed challenges)
+    const currentBestTime = updatedGameState.challengeProgress[challenge.id] || challenge.target + 1;
+    const newBestTime = Math.min(currentBestTime, timeInSeconds);
+    
+    updatedGameState.challengeProgress = {
+      ...updatedGameState.challengeProgress,
+      [challenge.id]: newBestTime,
+    };
+
+    // Check if challenge is completed (time is under the target)
     if (timeInSeconds <= challenge.target) {
       // Mark challenge as completed
       const challengeIndex = updatedGameState.dailyChallenges.challenges.findIndex(
@@ -146,12 +163,6 @@ export function trackSpeedRun(gameState: WallBreakerGameState, timeInSeconds: nu
         };
       }
 
-      // Set progress to target (completed)
-      updatedGameState.challengeProgress = {
-        ...updatedGameState.challengeProgress,
-        [challenge.id]: challenge.target,
-      };
-
       // Award prestige points
       updatedGameState.prestigePoints += challenge.reward;
 
@@ -163,7 +174,17 @@ export function trackSpeedRun(gameState: WallBreakerGameState, timeInSeconds: nu
         prestigePointsEarned: challenge.reward,
       });
 
-      console.log(`🏆 Speed Run completed: ${challenge.title} in ${timeInSeconds}s (+${challenge.reward} PP)`);
+      console.log(`🏆 Speed Run completed: ${challenge.title} in ${timeInSeconds.toFixed(1)}s (target: ≤${challenge.target}s) (+${challenge.reward} PP)`);
+    } else {
+      // Track progress update (even if not completed)
+      completedChallenges.push({
+        challengeId: challenge.id,
+        progressAdded: 0,
+        completed: false,
+        prestigePointsEarned: 0,
+      });
+      
+      console.log(`📊 Speed run progress: ${challenge.title} best time: ${newBestTime.toFixed(1)}s (target: ≤${challenge.target}s)`);
     }
   }
 

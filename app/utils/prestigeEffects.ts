@@ -45,6 +45,122 @@ export const getCritChanceBonus = (gameState: WallBreakerGameState): number => {
   return bonus;
 };
 
+// Get auto-clicker speed multiplier (including Time Warp effect)
+export const getAutoClickerSpeedMultiplier = (gameState: WallBreakerGameState): number => {
+  let multiplier = 1.0;
+  
+  // Time Warp: +100% auto-clicker speed when active
+  if (isTimeWarpActive(gameState)) {
+    multiplier *= 2.0;
+    console.log('⏰ Time Warp active: Auto-clicker speed multiplier = 2.0x');
+  }
+  
+  return multiplier;
+};
+
+// Check if Time Warp is currently active
+export const isTimeWarpActive = (gameState: WallBreakerGameState): boolean => {
+  if (!gameState.timeWarpActive || !gameState.timeWarpEndTime) {
+    return false;
+  }
+  
+  const currentTime = Date.now();
+  const isActive = currentTime < gameState.timeWarpEndTime;
+  
+  if (!isActive && gameState.timeWarpActive) {
+    console.log('⏰ Time Warp effect has expired');
+  }
+  
+  return isActive;
+};
+
+// Check if Time Warp can be used today
+export const canUseTimeWarp = (gameState: WallBreakerGameState): boolean => {
+  // Must own the Time Warp upgrade
+  if (!gameState.prestigeUpgrades['time_warp'] || gameState.prestigeUpgrades['time_warp'] <= 0) {
+    return false;
+  }
+  
+  // Check if already used today
+  const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
+  
+  if (gameState.timeWarpUsedToday && gameState.timeWarpLastResetDate === today) {
+    return false; // Already used today
+  }
+  
+  // Check if currently active
+  if (isTimeWarpActive(gameState)) {
+    return false; // Already active
+  }
+  
+  return true;
+};
+
+// Get Time Warp remaining duration in seconds
+export const getTimeWarpRemainingTime = (gameState: WallBreakerGameState): number => {
+  if (!isTimeWarpActive(gameState) || !gameState.timeWarpEndTime) {
+    return 0;
+  }
+  
+  const currentTime = Date.now();
+  const remainingMs = Math.max(0, gameState.timeWarpEndTime - currentTime);
+  return Math.ceil(remainingMs / 1000); // Convert to seconds
+};
+
+// Activate Time Warp ability
+export const activateTimeWarp = (gameState: WallBreakerGameState): WallBreakerGameState => {
+  if (!canUseTimeWarp(gameState)) {
+    console.warn('⚠️ Cannot activate Time Warp - conditions not met');
+    return gameState;
+  }
+  
+  const currentTime = Date.now();
+  const duration = 10 * 60 * 1000; // 10 minutes in milliseconds
+  const today = new Date().toISOString().split('T')[0];
+  
+  console.log('⏰ Activating Time Warp! Duration: 10 minutes');
+  
+  return {
+    ...gameState,
+    timeWarpActive: true,
+    timeWarpStartTime: currentTime,
+    timeWarpEndTime: currentTime + duration,
+    timeWarpUsedToday: true,
+    timeWarpLastResetDate: today,
+  };
+};
+
+// Update Time Warp state (call this periodically to clean up expired effects)
+export const updateTimeWarpState = (gameState: WallBreakerGameState): WallBreakerGameState => {
+  if (!gameState.timeWarpActive) {
+    return gameState;
+  }
+  
+  // Check if Time Warp has expired
+  if (!isTimeWarpActive(gameState)) {
+    console.log('⏰ Time Warp effect has ended');
+    return {
+      ...gameState,
+      timeWarpActive: false,
+      timeWarpStartTime: undefined,
+      timeWarpEndTime: undefined,
+    };
+  }
+  
+  // Reset daily usage if it's a new day
+  const today = new Date().toISOString().split('T')[0];
+  if (gameState.timeWarpLastResetDate !== today) {
+    console.log('🌅 New day - resetting Time Warp daily usage');
+    return {
+      ...gameState,
+      timeWarpUsedToday: false,
+      timeWarpLastResetDate: today,
+    };
+  }
+  
+  return gameState;
+};
+
 // Apply prestige effect when upgrade is purchased
 export const applyPrestigeUpgradeEffect = (
   gameState: WallBreakerGameState, 

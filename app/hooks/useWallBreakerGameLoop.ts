@@ -7,7 +7,7 @@ import {
   AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL,
   AUTO_CLICKER_PUNCH_BP_REWARD, // Import this for auto-punch BP reward
 } from '../constants';
-import { hasDurabilityImmunity } from '../utils/prestigeEffects';
+import { hasDurabilityImmunity, getAutoClickerSpeedMultiplier, updateTimeWarpState } from '../utils/prestigeEffects';
 import { trackAutoClickerUsage, trackDamageDealt, trackBPEarned } from '../utils/challengeTracking';
 
 
@@ -72,6 +72,9 @@ export function useWallBreakerGameLoop({
         if (!prevState) return null; // Should not happen given the outer check
 
         let updatedState = { ...prevState };
+        
+        // Update Time Warp state (check for expiration and daily reset)
+        updatedState = updateTimeWarpState(updatedState);
         const currentWallDef = getWallByLevel(updatedState.currentWallLevel);
         const equippedGloveDef = updatedState.equippedGloveTypeId
           ? getGloveById(updatedState.equippedGloveTypeId)
@@ -96,10 +99,12 @@ export function useWallBreakerGameLoop({
             updatedState.currentWallStartTime = Date.now();
             console.log('⏱️ Starting speed run timer for current wall (auto-clicker)');
           }
-          const totalAutoPunchesThisTick =
-            updatedState.autoClickerLevel * AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL;
+          const baseAutoPunchesThisTick = updatedState.autoClickerLevel * AUTO_CLICKER_PUNCHES_PER_SECOND_PER_LEVEL;
+          const speedMultiplier = getAutoClickerSpeedMultiplier(updatedState);
+          const totalAutoPunchesThisTick = baseAutoPunchesThisTick * speedMultiplier;
 
-          console.log(`🔄 Auto-clicker active: Level ${updatedState.autoClickerLevel}, PPS: ${totalAutoPunchesThisTick}, Wall HP: ${updatedState.currentWallHp}/${currentWallDef?.hp}, Glove: ${equippedGloveDef.name}`);
+          const speedInfo = speedMultiplier > 1.0 ? ` (×${speedMultiplier.toFixed(1)} speed boost!)` : '';
+          console.log(`🔄 Auto-clicker active: Level ${updatedState.autoClickerLevel}, PPS: ${totalAutoPunchesThisTick.toFixed(1)}${speedInfo}, Wall HP: ${updatedState.currentWallHp}/${currentWallDef?.hp}, Glove: ${equippedGloveDef.name}`);
 
           // Perform multiple auto-punches if punches per second is > 1
           for (let i = 0; i < Math.floor(totalAutoPunchesThisTick); i++) {

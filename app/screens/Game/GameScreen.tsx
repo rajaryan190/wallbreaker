@@ -50,6 +50,10 @@ import {
   getAutoClickerDamageMultiplier,
   getCritChanceBonus,
   handleWallLevelProgression,
+  canUseTimeWarp,
+  activateTimeWarp,
+  isTimeWarpActive,
+  getTimeWarpRemainingTime,
 } from '../../utils/prestigeEffects';
 
 import {
@@ -672,6 +676,138 @@ export default function GameScreen({ userId }: GameScreenProps) {
     });
   };
 
+  // Test speed runner functionality
+  const testSpeedRunner = () => {
+    console.log('🏃‍♂️ Testing speed runner functionality...');
+    setGameState(prev => {
+      if (!prev) return prev;
+      
+      console.log('📊 Before speed test - PP:', prev.prestigePoints, 'Progress:', prev.challengeProgress);
+      
+      // Simulate a fast wall break (30 seconds - should complete the 120s challenge)
+      const fastTime = 30; // 30 seconds (well under 2 minutes)
+      const speedRunResult = trackSpeedRun(prev, fastTime);
+      
+      console.log('✅ Speed run result:', speedRunResult.completedChallenges);
+      
+      // Show completed challenges
+      speedRunResult.completedChallenges.forEach(challenge => {
+        if (challenge.completed) {
+          addNotification(`🏃‍♂️ Speed Test Complete! ${fastTime}s (+${challenge.prestigePointsEarned} PP)`, 'success', 5000, 'flash-outline');
+        }
+      });
+      
+      // Now test a slow time (150 seconds - should NOT complete the challenge)
+      const slowTime = 150; // 2.5 minutes (over the 2 minute limit)
+      const slowSpeedResult = trackSpeedRun(speedRunResult.updatedGameState, slowTime);
+      
+      const finalState = slowSpeedResult.updatedGameState;
+      
+      console.log('📈 After speed test - PP:', finalState.prestigePoints, 'Progress:', finalState.challengeProgress);
+      
+      // Save immediately
+      saveState(finalState).then(() => {
+        console.log('💾 Speed test state saved');
+      }).catch(error => {
+        console.error('❌ Failed to save speed test state:', error);
+      });
+      
+      return finalState;
+    });
+  };
+
+  // Test 24-hour refresh simulation
+  const test24HourRefresh = () => {
+    console.log('🕐 Testing 24-hour refresh simulation...');
+    setGameState(prev => {
+      if (!prev) return prev;
+      
+      const currentTime = Date.now();
+      const twentyFiveHoursAgo = currentTime - (25 * 60 * 60 * 1000); // 25 hours ago
+      
+      console.log('📅 Simulating challenges from 25 hours ago...');
+      
+      // Set lastRefresh to 25 hours ago to trigger refresh
+      const stateWithOldRefresh = {
+        ...prev,
+        dailyChallenges: {
+          ...prev.dailyChallenges,
+          lastRefresh: twentyFiveHoursAgo,
+        }
+      };
+      
+      const refreshedState = refreshChallengesIfNeeded(stateWithOldRefresh, currentTime);
+      
+      console.log('🔄 24-hour refresh test result:');
+      console.log('  - Should have refreshed:', stateWithOldRefresh.dailyChallenges.lastRefresh !== refreshedState.dailyChallenges.lastRefresh);
+      console.log('  - New challenges:', refreshedState.dailyChallenges.challenges.map(c => c.title));
+      console.log('  - Last refresh updated:', new Date(refreshedState.dailyChallenges.lastRefresh).toISOString());
+      
+      addNotification('🕐 24h Refresh Test Complete!', 'success', 3000, 'time-outline');
+      
+      // Save immediately
+      saveState(refreshedState).then(() => {
+        console.log('💾 24-hour test state saved');
+      }).catch(error => {
+        console.error('❌ Failed to save 24-hour test state:', error);
+      });
+      
+      return refreshedState;
+    });
+  };
+
+  // Activate Time Warp ability
+  const handleTimeWarpActivation = () => {
+    console.log('⏰ Time Warp activation requested...');
+    setGameState(prev => {
+      if (!prev) return prev;
+      
+      console.log('📊 Before Time Warp activation:', {
+        canUse: canUseTimeWarp(prev),
+        ownedUpgrade: prev.prestigeUpgrades['time_warp'] || 0,
+        usedToday: prev.timeWarpUsedToday,
+        active: isTimeWarpActive(prev)
+      });
+      
+      if (!canUseTimeWarp(prev)) {
+        if (!prev.prestigeUpgrades['time_warp'] || prev.prestigeUpgrades['time_warp'] <= 0) {
+          addNotification('❌ Time Warp not owned! Purchase it first with Prestige Points.', 'error', 5000, 'lock-closed-outline');
+        } else if (prev.timeWarpUsedToday) {
+          addNotification('❌ Time Warp already used today! Wait for daily reset.', 'error', 5000, 'time-outline');
+        } else if (isTimeWarpActive(prev)) {
+          const remainingTime = getTimeWarpRemainingTime(prev);
+          const minutes = Math.floor(remainingTime / 60);
+          const seconds = remainingTime % 60;
+          addNotification(`⏰ Time Warp already active! ${minutes}:${seconds.toString().padStart(2, '0')} remaining.`, 'info', 5000, 'flash-outline');
+        } else {
+          addNotification('❌ Cannot use Time Warp right now.', 'error', 3000, 'close-circle-outline');
+        }
+        return prev;
+      }
+      
+      // Activate Time Warp
+      const updatedState = activateTimeWarp(prev);
+      
+      console.log('✅ Time Warp activated!', {
+        active: updatedState.timeWarpActive,
+        startTime: updatedState.timeWarpStartTime,
+        endTime: updatedState.timeWarpEndTime,
+        usedToday: updatedState.timeWarpUsedToday
+      });
+      
+      addNotification('⏰ TIME WARP ACTIVATED! Auto-clicker speed x2 for 10 minutes!', 'success', 8000, 'flash-outline');
+      
+      // Save immediately
+      saveState(updatedState).then(() => {
+        console.log('💾 Time Warp state saved');
+      }).catch(error => {
+        console.error('❌ Failed to save Time Warp state:', error);
+      });
+      
+      return updatedState;
+    });
+  };
+
 
   const handleGloveEquip = (gloveIdToEquip: string) => {
     setGameState(prev => {
@@ -866,6 +1002,14 @@ export default function GameScreen({ userId }: GameScreenProps) {
               <Text style={styles.statTextSmall}>Iron Armor {gameState.durabilityImmunityLevelsRemaining}</Text>
             </View>
           )}
+          {isTimeWarpActive(gameState) && (
+            <View style={styles.statItem}>
+              <Ionicons name="flash-outline" size={18} color="#FFD700" style={styles.statIcon} />
+              <Text style={[styles.statTextSmall, { color: '#FFD700', fontWeight: 'bold' }]}>
+                WARP: {Math.floor(getTimeWarpRemainingTime(gameState) / 60)}:{(getTimeWarpRemainingTime(gameState) % 60).toString().padStart(2, '0')}
+              </Text>
+            </View>
+          )}
           <View style={styles.statItem}>
             <Ionicons name="shield-checkmark-outline" size={20} color="#8E8E93" style={styles.statIcon} />
             <Text style={styles.statText}>Lvl {gameState.currentWallLevel}</Text>
@@ -882,16 +1026,39 @@ export default function GameScreen({ userId }: GameScreenProps) {
             title="🧪 Test"
             onPress={() => {
               // Cycle between different test functions
-              const testChoice = Math.floor(Date.now() / 5000) % 2; // Change every 5 seconds
+              const testChoice = Math.floor(Date.now() / 5000) % 5; // Change every 5 seconds, now 5 options
               if (testChoice === 0) {
                 testChallengeTracking();
-              } else {
+              } else if (testChoice === 1) {
                 forceRefreshChallenges();
+              } else if (testChoice === 2) {
+                testSpeedRunner();
+              } else if (testChoice === 3) {
+                test24HourRefresh();
+              } else {
+                handleTimeWarpActivation();
               }
             }}
             size="small"
             variant="outline"
             style={[styles.repairButton, { backgroundColor: '#FF6B6B' }]}
+          />
+          <Button
+            title={isTimeWarpActive(gameState) ? 
+              `⏰ ${Math.floor(getTimeWarpRemainingTime(gameState) / 60)}:${(getTimeWarpRemainingTime(gameState) % 60).toString().padStart(2, '0')}` :
+              canUseTimeWarp(gameState) ? "⏰ TIME WARP" : "⏰ Used"}
+            onPress={handleTimeWarpActivation}
+            size="small"
+            variant={isTimeWarpActive(gameState) ? "primary" : "outline"}
+            disabled={!canUseTimeWarp(gameState)}
+            style={[
+              styles.repairButton, 
+              { 
+                backgroundColor: isTimeWarpActive(gameState) ? '#FFD700' : 
+                                canUseTimeWarp(gameState) ? '#9932CC' : '#666666',
+                opacity: canUseTimeWarp(gameState) ? 1.0 : 0.6
+              }
+            ]}
           />
         </View>
 

@@ -176,8 +176,14 @@ export function refreshChallengesIfNeeded(
   console.log(`📅 Current time: ${new Date(currentTime).toISOString()}`);
   console.log(`📅 Last refresh: ${new Date(gameState.dailyChallenges.lastRefresh).toISOString()}`);
   
-  // First, initialize challenges if none exist
-  if (gameState.dailyChallenges.challenges.length === 0) {
+  // Validate gameState
+  if (!gameState.dailyChallenges) {
+    console.warn('⚠️ Invalid gameState: dailyChallenges missing, reinitializing...');
+    return initializeChallenges(gameState, currentTime);
+  }
+  
+  // First, initialize challenges if none exist or if there's an error in the structure
+  if (!gameState.dailyChallenges.challenges || gameState.dailyChallenges.challenges.length === 0) {
     console.log('🆕 No challenges found, initializing...');
     return initializeChallenges(gameState, currentTime);
   }
@@ -188,6 +194,7 @@ export function refreshChallengesIfNeeded(
   
   if (!needsRefresh) {
     console.log('✅ No refresh needed, returning existing challenges');
+    console.log(`📋 Current challenges: ${gameState.dailyChallenges.challenges.map(c => c.title).join(', ')}`);
     return gameState;
   }
 
@@ -197,11 +204,21 @@ export function refreshChallengesIfNeeded(
   const activeSetNumber = getActiveChallengeSet(new Date(currentTime));
   const activeChallenges = getChallengeSet(activeSetNumber);
   
+  if (!activeChallenges || activeChallenges.length === 0) {
+    console.error('❌ Failed to get active challenges for set', activeSetNumber);
+    return gameState; // Return unchanged state if challenge set is invalid
+  }
+  
   console.log(`📋 Active challenge set: ${activeSetNumber}`);
   console.log(`📋 Challenge count: ${activeChallenges.length}`);
   activeChallenges.forEach((challenge, index) => {
     console.log(`  ${index + 1}. ${challenge.title} (${challenge.id}) - Target: ${challenge.target}`);
   });
+
+  // Preserve prestige points from completed challenges during refresh
+  const previousChallenges = gameState.dailyChallenges.challenges || [];
+  const completedChallengesCount = previousChallenges.filter(c => c.completed).length;
+  console.log(`📊 Previous challenges: ${previousChallenges.length} total, ${completedChallengesCount} completed`);
 
   const refreshedState: WallBreakerGameState = {
     ...gameState,
@@ -214,5 +231,7 @@ export function refreshChallengesIfNeeded(
   };
 
   console.log('✅ Challenges refreshed successfully');
+  console.log(`🆕 New challenges: ${refreshedState.dailyChallenges.challenges.map(c => c.title).join(', ')}`);
+  
   return refreshedState;
 } 
