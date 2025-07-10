@@ -663,7 +663,7 @@ export const PRESTIGE_UPGRADES: PrestigeUpgrade[] = [
   {
     id: 'time_warp',
     name: 'Time Warp',
-    description: 'Auto-clicker speed +100% for 10 minutes (1x daily use)',
+    description: 'Auto-clicker speed +100% for 3 minutes (1x daily use)',
     cost: 25,
     icon: '⏰',
     effect: 'daily_time_warp_ability',

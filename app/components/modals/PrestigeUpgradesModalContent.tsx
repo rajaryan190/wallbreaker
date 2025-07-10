@@ -8,7 +8,7 @@ import { View, StyleSheet, ScrollView, Alert, TouchableOpacity } from 'react-nat
 import { Text, Button } from '@expo-monorepo/ui';
 import { WallBreakerGameState } from '@expo-monorepo/firebase';
 import { PRESTIGE_UPGRADES, PrestigeUpgrade } from '../../constants/gameConstants';
-import { applyPrestigeUpgradeEffect } from '../../utils/prestigeEffects';
+import { applyPrestigeUpgradeEffect, getActivePrestigeEffectsSummary } from '../../utils/prestigeEffects';
 
 interface PrestigeUpgradesModalContentProps {
   onClose: () => void;
@@ -187,15 +187,35 @@ export const PrestigeUpgradesModalContent: React.FC<PrestigeUpgradesModalContent
   const ownedUpgrades = PRESTIGE_UPGRADES.filter(upgrade => 
     gameState.prestigeUpgrades[upgrade.id] > 0
   );
+  
+  const activeEffects = getActivePrestigeEffectsSummary(gameState);
 
   return (
     <ScrollView style={styles.modalViewScrollView} contentContainerStyle={styles.modalViewContentContainer}>
       <View style={styles.header}>
-        <Text style={styles.modalTitle}>Prestige Upgrades</Text>
+        <Text style={styles.modalTitle}>Daily Prestige Upgrades</Text>
         <View style={styles.prestigePointsDisplay}>
           <Text style={styles.prestigePointsLabel}>💎 Available Points:</Text>
           <Text style={styles.prestigePointsValue}>{gameState.prestigePoints} PP</Text>
         </View>
+        
+        <View style={styles.warningContainer}>
+          <Text style={styles.warningText}>
+            ⚠️ These upgrades are TEMPORARY daily purchases!
+          </Text>
+          <Text style={styles.warningSubtext}>
+            All upgrades reset every 24 hours along with your PP. Multiple upgrades can stack for powerful daily combinations!
+          </Text>
+        </View>
+        
+        {activeEffects.length > 0 && (
+          <View style={styles.activeEffectsContainer}>
+            <Text style={styles.activeEffectsTitle}>🔥 Active Daily Benefits:</Text>
+            {activeEffects.map((effect, index) => (
+              <Text key={index} style={styles.activeEffectText}>{effect}</Text>
+            ))}
+          </View>
+        )}
         
         {/* Temporary test button for debugging */}
         {__DEV__ && (
@@ -339,6 +359,49 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: 'bold',
     color: '#FF9800',
+  },
+  warningContainer: {
+    backgroundColor: '#fff3cd',
+    borderRadius: 12,
+    padding: 16,
+    marginTop: 16,
+    borderWidth: 2,
+    borderColor: '#ffeaa7',
+  },
+  warningText: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#856404',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  warningSubtext: {
+    fontSize: 14,
+    color: '#856404',
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  activeEffectsContainer: {
+    backgroundColor: '#e8f5e8',
+    borderRadius: 12,
+    padding: 16,
+    marginTop: 16,
+    borderWidth: 2,
+    borderColor: '#4CAF50',
+  },
+  activeEffectsTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: '#2E7D32',
+    textAlign: 'center',
+    marginBottom: 12,
+  },
+  activeEffectText: {
+    fontSize: 14,
+    color: '#2E7D32',
+    textAlign: 'center',
+    marginBottom: 4,
+    fontWeight: '600',
   },
   activeEffectsSection: {
     marginBottom: 24,

@@ -31,9 +31,12 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
         <Text style={styles.sidebarTitle}>PRESTIGE SYSTEM</Text>
         
         <View style={styles.prestigePointsContainer}>
-          <Text style={styles.prestigePointsLabel}>💎 Prestige Points</Text>
+          <Text style={styles.prestigePointsLabel}>💎 Daily Prestige Points</Text>
           <Text style={styles.prestigePointsValue}>
             {gameState?.prestigePoints || 0} PP
+          </Text>
+          <Text style={styles.prestigePointsSubtext}>
+            ⏰ Resets every 24 hours
           </Text>
         </View>
 
@@ -59,25 +62,38 @@ const RightSidebar: React.FC<RightSidebarProps> = ({
         {gameState && (
           <View style={styles.activeEffectsContainer}>
             <Text style={styles.activeEffectsTitle}>ACTIVE EFFECTS</Text>
-            {PRESTIGE_UPGRADES.filter(upgrade => 
-              gameState.prestigeUpgrades[upgrade.id] > 0
-            ).length > 0 ? (
-              <View style={styles.activeEffectsList}>
-                {PRESTIGE_UPGRADES.filter(upgrade => 
-                  gameState.prestigeUpgrades[upgrade.id] > 0
-                ).map(upgrade => (
-                  <View key={upgrade.id} style={styles.activeEffect}>
-                    <Text style={styles.activeEffectIcon}>{upgrade.icon}</Text>
-                    <Text style={styles.activeEffectName}>{upgrade.name}</Text>
-                  </View>
-                ))}
-              </View>
-            ) : (
-              <View style={styles.noEffectsContainer}>
-                <Text style={styles.noEffectsText}>No active upgrades</Text>
-                <Text style={styles.noEffectsSubtext}>Complete challenges to earn prestige points!</Text>
-              </View>
-            )}
+            {(() => {
+              // Force re-evaluation of active upgrades with detailed logging
+              console.log('🔍 RightSidebar Badge Check - gameState.prestigeUpgrades:', gameState.prestigeUpgrades);
+              console.log('🔍 RightSidebar Badge Check - Type:', typeof gameState.prestigeUpgrades);
+              console.log('🔍 RightSidebar Badge Check - Keys:', Object.keys(gameState.prestigeUpgrades || {}));
+              
+              const activeUpgrades = PRESTIGE_UPGRADES.filter(upgrade => {
+                const hasUpgrade = gameState.prestigeUpgrades && 
+                                   gameState.prestigeUpgrades[upgrade.id] && 
+                                   gameState.prestigeUpgrades[upgrade.id] > 0;
+                console.log(`🔍 Badge check: ${upgrade.name} = ${hasUpgrade} (${gameState.prestigeUpgrades?.[upgrade.id] || 0})`);
+                return hasUpgrade;
+              });
+              
+              console.log(`🔍 RightSidebar: Found ${activeUpgrades.length} active upgrades`);
+              
+              return activeUpgrades.length > 0 ? (
+                <View style={styles.activeEffectsList}>
+                  {activeUpgrades.map(upgrade => (
+                    <View key={upgrade.id} style={styles.activeEffect}>
+                      <Text style={styles.activeEffectIcon}>{upgrade.icon}</Text>
+                      <Text style={styles.activeEffectName}>{upgrade.name}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.noEffectsContainer}>
+                  <Text style={styles.noEffectsText}>No active upgrades</Text>
+                  <Text style={styles.noEffectsSubtext}>Complete challenges to earn prestige points!</Text>
+                </View>
+              );
+            })()}
           </View>
         )}
       </View>
@@ -160,6 +176,13 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: 'bold',
     color: '#FF9800',
+  },
+  prestigePointsSubtext: {
+    fontSize: 11,
+    color: '#888',
+    textAlign: 'center',
+    marginTop: 2,
+    fontStyle: 'italic',
   },
   prestigeButtons: {
     gap: 8,

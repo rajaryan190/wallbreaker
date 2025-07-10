@@ -14,6 +14,11 @@ import {
   setDoc,
   getDoc,
   Firestore,
+  collection,
+  getDocs,
+  query,
+  orderBy,
+  limit,
 } from 'firebase/firestore';
 import { FirebaseApp } from 'firebase/app';
 
@@ -136,7 +141,7 @@ export const DEFAULT_WALLBREAKER_GAME_STATE: WallBreakerGameState = {
   version: 1, // Keep version 1 for now
   
   // --- Daily Challenges System Default Values ---
-  prestigePoints: 0, // Start with 0 for real gameplay
+  prestigePoints: 0, // Daily currency - starts at 0, resets every 24 hours
   dailyChallenges: {
     currentSet: 1, // Start with set A
     challenges: [], // Will be populated by challenge refresh mechanism
@@ -492,5 +497,107 @@ export async function getUserLeaderboardPosition(userId: string): Promise<{
   } catch (error) {
     console.error('Error getting user leaderboard position:', error);
     return { position: -1, entry: null };
+  }
+}
+
+// --- Utility Functions for Testing ---
+
+// Reset all users' prestige data (for testing daily reset functionality)
+export async function resetAllUsersPrestigeData(): Promise<void> {
+  checkInitialized();
+  
+  console.log('🧹 Starting mass prestige data reset for all users...');
+  
+  try {
+    // Get all user documents from wallBreakerGameStates collection
+    const querySnapshot = await getDocs(collection(dbService!, 'wallBreakerGameStates'));
+    
+    console.log(`📊 Found ${querySnapshot.size} users to reset`);
+    
+    const promises: Promise<void>[] = [];
+    
+    querySnapshot.forEach((doc) => {
+      const userId = doc.id;
+      const currentData = doc.data() as WallBreakerGameState;
+      
+      // Create updated data with reset prestige system
+      const updatedData: WallBreakerGameState = {
+        ...currentData,
+        prestigePoints: 0, // Reset PP to 0
+        prestigeUpgrades: {}, // Clear all purchased upgrades
+        // Reset prestige effect tracking
+        durabilityImmunityLevelsRemaining: 0,
+        // Reset Time Warp state
+        timeWarpActive: false,
+        timeWarpUsedToday: false,
+      };
+      
+      // Remove undefined fields to avoid Firebase errors
+      delete updatedData.timeWarpStartTime;
+      delete updatedData.timeWarpEndTime;
+      delete updatedData.timeWarpLastResetDate;
+      
+      // Add the update promise to the batch
+      promises.push(setDoc(doc.ref, updatedData));
+      
+      console.log(`🔄 Queued reset for user: ${userId} (PP: ${currentData.prestigePoints} → 0)`);
+    });
+    
+    // Execute all updates in parallel
+    await Promise.all(promises);
+    
+    console.log(`✅ Successfully reset prestige data for ${querySnapshot.size} users!`);
+    console.log('🎯 All users now have:');
+    console.log('  - 0 Prestige Points');
+    console.log('  - No purchased upgrades');
+    console.log('  - Reset Time Warp state');
+    console.log('  - No durability immunity');
+    
+  } catch (error) {
+    console.error('❌ Failed to reset users prestige data:', error);
+    throw error;
+  }
+}
+
+// Get count of users and their prestige data (for monitoring)
+export async function getUsersPrestigeDataSummary(): Promise<{
+  totalUsers: number;
+  usersWithPP: number;
+  usersWithUpgrades: number;
+  totalPP: number;
+}> {
+  checkInitialized();
+  
+  try {
+    const querySnapshot = await getDocs(collection(dbService!, 'wallBreakerGameStates'));
+    
+    let totalUsers = 0;
+    let usersWithPP = 0;
+    let usersWithUpgrades = 0;
+    let totalPP = 0;
+    
+    querySnapshot.forEach((doc) => {
+      const data = doc.data() as WallBreakerGameState;
+      totalUsers++;
+      
+      if (data.prestigePoints > 0) {
+        usersWithPP++;
+        totalPP += data.prestigePoints;
+      }
+      
+      if (data.prestigeUpgrades && Object.keys(data.prestigeUpgrades).length > 0) {
+        usersWithUpgrades++;
+      }
+    });
+    
+    return {
+      totalUsers,
+      usersWithPP,
+      usersWithUpgrades,
+      totalPP,
+    };
+  } catch (error) {
+    console.error('❌ Failed to get users prestige summary:', error);
+    throw error;
   }
 }

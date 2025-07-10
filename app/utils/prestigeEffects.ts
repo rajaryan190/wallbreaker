@@ -115,10 +115,10 @@ export const activateTimeWarp = (gameState: WallBreakerGameState): WallBreakerGa
   }
   
   const currentTime = Date.now();
-  const duration = 10 * 60 * 1000; // 10 minutes in milliseconds
+  const duration = 3 * 60 * 1000; // 3 minutes in milliseconds
   const today = new Date().toISOString().split('T')[0];
   
-  console.log('⏰ Activating Time Warp! Duration: 10 minutes');
+  console.log('⏰ Activating Time Warp! Duration: 3 minutes');
   
   return {
     ...gameState,
@@ -223,4 +223,44 @@ export const handleWallLevelProgression = (gameState: WallBreakerGameState): Wal
 // Check if player has cosmetic golden gloves effect
 export const hasGoldenGlovesCosmetic = (gameState: WallBreakerGameState): boolean => {
   return gameState.prestigeUpgrades['golden_gloves'] > 0;
+};
+
+// Get summary of all active prestige effects (for debugging and UI display)
+export const getActivePrestigeEffectsSummary = (gameState: WallBreakerGameState): string[] => {
+  const effects: string[] = [];
+  
+  // Check each upgrade
+  if (gameState.prestigeUpgrades['speed_demon'] > 0) {
+    effects.push('⚡ Speed Demon: +25% BP gain');
+  }
+  
+  if (gameState.prestigeUpgrades['power_clicker'] > 0) {
+    effects.push('🔥 Power Clicker: +50% auto-clicker damage');
+  }
+  
+  if (gameState.prestigeUpgrades['critical_master'] > 0) {
+    effects.push('💥 Critical Master: +10% crit chance');
+  }
+  
+  if (gameState.prestigeUpgrades['iron_endurance'] > 0) {
+    const remaining = gameState.durabilityImmunityLevelsRemaining || 0;
+    effects.push(`🛡️ Iron Endurance: ${remaining > 0 ? `${remaining} levels immunity remaining` : 'immunity expired'}`);
+  }
+  
+  if (gameState.prestigeUpgrades['golden_gloves'] > 0) {
+    effects.push('👑 Golden Gloves: Cosmetic effects active');
+  }
+  
+  if (gameState.prestigeUpgrades['time_warp'] > 0) {
+    if (isTimeWarpActive(gameState)) {
+      const remaining = getTimeWarpRemainingTime(gameState);
+      effects.push(`⏰ Time Warp: ACTIVE (${Math.floor(remaining / 60)}:${(remaining % 60).toString().padStart(2, '0')} remaining)`);
+    } else if (canUseTimeWarp(gameState)) {
+      effects.push('⏰ Time Warp: Available (3min boost)');
+    } else {
+      effects.push('⏰ Time Warp: Used today');
+    }
+  }
+  
+  return effects;
 }; 

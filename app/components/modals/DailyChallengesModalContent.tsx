@@ -98,6 +98,14 @@ export const DailyChallengesModalContent: React.FC<DailyChallengesModalContentPr
           {String(minutesUntilRefresh).padStart(2, '0')}:
           {String(secondsUntilRefresh).padStart(2, '0')}
         </Text>
+        <View style={styles.warningContainer}>
+          <Text style={styles.warningText}>
+            ⚠️ Challenges and Prestige Points reset every 24 hours
+          </Text>
+          <Text style={styles.warningSubtext}>
+            Use your {gameState.prestigePoints} PP before the reset!
+          </Text>
+        </View>
       </View>
 
       <View style={styles.challengesContainer}>
@@ -158,6 +166,26 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#666',
     fontFamily: 'monospace',
+  },
+  warningContainer: {
+    backgroundColor: '#fff3cd',
+    borderRadius: 8,
+    padding: 12,
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: '#ffeaa7',
+  },
+  warningText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#856404',
+    textAlign: 'center',
+    marginBottom: 4,
+  },
+  warningSubtext: {
+    fontSize: 12,
+    color: '#856404',
+    textAlign: 'center',
   },
   challengesContainer: {
     gap: 12,

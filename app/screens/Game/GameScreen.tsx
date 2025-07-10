@@ -14,7 +14,12 @@ import { Text, Button } from '@expo-monorepo/ui';
 import { useWallBreakerGameState } from '../../hooks/useWallBreakerGameState';
 import { useWallBreakerGameLoop } from '../../hooks/useWallBreakerGameLoop';
 import MainLayout from '../../components/layout/MainLayout';
-import { OwnedGloveData, WallBreakerGameState } from '@expo-monorepo/firebase';
+import { 
+  OwnedGloveData, 
+  WallBreakerGameState,
+  resetAllUsersPrestigeData,
+  getUsersPrestigeDataSummary,
+} from '@expo-monorepo/firebase';
 import { Ionicons } from '@expo/vector-icons';
 import Animated from 'react-native-reanimated'; // Ensure Animated is imported if used for HP bar
 import { Easing } from 'react-native-reanimated'; // Ensure Easing is imported if used
@@ -174,6 +179,25 @@ export default function GameScreen({ userId }: GameScreenProps) {
         setCurrentWallDisplayKey(`wall-${gameState.currentWallLevel}-${Date.now()}`);
     }
   }, [gameState?.currentWallLevel]);
+
+  // Handle prestige points reset notification
+  useEffect(() => {
+    if (gameState && (gameState as any)._prestigePointsWereReset) {
+      const previousPP = (gameState as any)._previousPrestigePoints;
+      addNotification(
+        `💎 Daily Reset! Your ${previousPP} Prestige Points and ALL purchased upgrades have been reset. Complete today's challenges to earn new ones!`, 
+        'info', 
+        10000, 
+        'refresh-outline'
+      );
+      
+      console.log(`🔔 Notified user about PP and upgrades reset: ${previousPP} PP → 0, all upgrades cleared`);
+      
+      // Clear the reset flag to prevent repeated notifications
+      delete (gameState as any)._prestigePointsWereReset;
+      delete (gameState as any)._previousPrestigePoints;
+    }
+  }, [gameState, addNotification]);
 
 
   const calculateManualPunchDamage = useCallback((): number => {
@@ -756,6 +780,64 @@ export default function GameScreen({ userId }: GameScreenProps) {
     });
   };
 
+  // Reset all users' prestige data for testing
+  const resetAllUsersPrestigeDataForTesting = async () => {
+    try {
+      console.log('🧹 Testing: Resetting ALL users prestige data...');
+      addNotification('🧹 Resetting ALL users prestige data...', 'info', 3000, 'refresh-outline');
+      
+      // Get summary before reset
+      const beforeSummary = await getUsersPrestigeDataSummary();
+      console.log('📊 Before reset:', beforeSummary);
+      
+      // Perform the reset
+      await resetAllUsersPrestigeData();
+      
+      // Get summary after reset
+      const afterSummary = await getUsersPrestigeDataSummary();
+      console.log('📊 After reset:', afterSummary);
+      
+      addNotification(
+        `✅ Reset complete! ${beforeSummary.totalUsers} users affected. Total PP cleared: ${beforeSummary.totalPP}`, 
+        'success', 
+        8000, 
+        'checkmark-circle-outline'
+      );
+      
+      // Refresh current user's state to see the reset
+      if (gameState) {
+        const updatedState = {
+          ...gameState,
+          prestigePoints: 0,
+          prestigeUpgrades: {}, // Explicitly set to empty object
+          durabilityImmunityLevelsRemaining: 0,
+          timeWarpActive: false,
+          timeWarpUsedToday: false,
+        };
+        
+        // Remove undefined fields to avoid Firebase errors
+        delete updatedState.timeWarpStartTime;
+        delete updatedState.timeWarpEndTime;
+        delete updatedState.timeWarpLastResetDate;
+        
+        console.log('🔄 Before reset - PP:', gameState.prestigePoints, 'Upgrades:', Object.keys(gameState.prestigeUpgrades || {}));
+        console.log('🔄 After reset - PP:', updatedState.prestigePoints, 'Upgrades:', Object.keys(updatedState.prestigeUpgrades || {}));
+        
+        // Force state update
+        setGameState(updatedState);
+        
+        // Also save to Firebase immediately to ensure persistence
+        await saveState(updatedState);
+        
+        addNotification('🔄 Your data has been reset too! Badges should now be hidden.', 'info', 5000, 'person-outline');
+      }
+      
+    } catch (error) {
+      console.error('❌ Failed to reset users prestige data:', error);
+      addNotification('❌ Failed to reset prestige data!', 'error', 5000, 'alert-circle-outline');
+    }
+  };
+
   // Activate Time Warp ability
   const handleTimeWarpActivation = () => {
     console.log('⏰ Time Warp activation requested...');
@@ -795,7 +877,7 @@ export default function GameScreen({ userId }: GameScreenProps) {
         usedToday: updatedState.timeWarpUsedToday
       });
       
-      addNotification('⏰ TIME WARP ACTIVATED! Auto-clicker speed x2 for 10 minutes!', 'success', 8000, 'flash-outline');
+                  addNotification('⏰ TIME WARP ACTIVATED! Auto-clicker speed x2 for 3 minutes!', 'success', 8000, 'flash-outline');
       
       // Save immediately
       saveState(updatedState).then(() => {
@@ -1026,7 +1108,7 @@ export default function GameScreen({ userId }: GameScreenProps) {
             title="🧪 Test"
             onPress={() => {
               // Cycle between different test functions
-              const testChoice = Math.floor(Date.now() / 5000) % 5; // Change every 5 seconds, now 5 options
+              const testChoice = Math.floor(Date.now() / 5000) % 6; // Change every 5 seconds, now 6 options
               if (testChoice === 0) {
                 testChallengeTracking();
               } else if (testChoice === 1) {
@@ -1035,8 +1117,10 @@ export default function GameScreen({ userId }: GameScreenProps) {
                 testSpeedRunner();
               } else if (testChoice === 3) {
                 test24HourRefresh();
-              } else {
+              } else if (testChoice === 4) {
                 handleTimeWarpActivation();
+              } else {
+                resetAllUsersPrestigeDataForTesting();
               }
             }}
             size="small"
@@ -1059,6 +1143,52 @@ export default function GameScreen({ userId }: GameScreenProps) {
                 opacity: canUseTimeWarp(gameState) ? 1.0 : 0.6
               }
             ]}
+          />
+          <Button
+            title="🧹 RESET ALL USERS"
+            onPress={resetAllUsersPrestigeDataForTesting}
+            size="small"
+            variant="outline"
+            style={[styles.repairButton, { backgroundColor: '#DC3545', marginTop: 8 }]}
+          />
+          <Button
+            title="🧪 TEST YOUR RESET"
+            onPress={() => {
+              // Test reset for current user only
+              if (gameState) {
+                const before = {
+                  pp: gameState.prestigePoints,
+                  upgrades: Object.keys(gameState.prestigeUpgrades || {}).length
+                };
+                
+                const resetState = {
+                  ...gameState,
+                  prestigePoints: 0,
+                  prestigeUpgrades: {},
+                  durabilityImmunityLevelsRemaining: 0,
+                  timeWarpActive: false,
+                  timeWarpUsedToday: false,
+                };
+                
+                // Remove undefined fields to avoid Firebase errors
+                delete resetState.timeWarpStartTime;
+                delete resetState.timeWarpEndTime;
+                delete resetState.timeWarpLastResetDate;
+                
+                setGameState(resetState);
+                saveState(resetState);
+                
+                addNotification(
+                  `🧪 LOCAL RESET: ${before.pp} PP → 0, ${before.upgrades} upgrades → 0. Check badges!`, 
+                  'success', 
+                  8000, 
+                  'checkmark-circle-outline'
+                );
+              }
+            }}
+            size="small"
+            variant="outline"
+            style={[styles.repairButton, { backgroundColor: '#28A745', marginTop: 4 }]}
           />
         </View>
 

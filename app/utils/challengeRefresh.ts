@@ -1,4 +1,35 @@
 // apps/wallBreaker/app/utils/challengeRefresh.ts
+
+/**
+ * DAILY PRESTIGE POINTS SYSTEM
+ * =============================
+ * 
+ * This system implements a daily currency mechanic where:
+ * 
+ * 1. **Daily Challenges**: Reset every 24 hours with new objectives
+ * 2. **Prestige Points (PP)**: Temporary daily currency that resets to 0 every 24 hours
+ * 3. **Prestige Upgrades**: Temporary daily purchases that reset every 24 hours
+ * 4. **Daily Cycle**: Challenges, PP, and upgrades all reset simultaneously
+ * 
+ * **How it works:**
+ * - Players earn PP by completing daily challenges (2-8 PP per challenge)
+ * - PP can be spent on prestige upgrades that provide temporary benefits
+ * - Every 24 hours, unused PP are lost, purchased upgrades are reset, and new challenges appear
+ * - This creates urgency to complete challenges and spend PP daily
+ * 
+ * **Benefits:**
+ * - Encourages daily engagement
+ * - Prevents infinite PP accumulation
+ * - Creates "use it or lose it" tension for both PP and upgrades
+ * - Balances the prestige upgrade economy
+ * - Multiple upgrades can stack for powerful daily combinations
+ * 
+ * **Reset Timing:**
+ * - Checks occur when game state loads
+ * - 24-hour timer based on last refresh timestamp
+ * - Automatic reset with user notification
+ */
+
 import { WallBreakerGameState, DailyChallenge } from '@expo-monorepo/firebase';
 import { 
   getChallengeSet, 
@@ -12,6 +43,8 @@ export interface ChallengeRefreshResult {
   updatedGameState?: WallBreakerGameState;
   newChallenges?: DailyChallenge[];
   oldChallenges?: DailyChallenge[];
+  prestigePointsReset?: boolean;
+  previousPrestigePoints?: number;
 }
 
 // Check if challenges need to be refreshed and perform the refresh if needed
@@ -28,7 +61,10 @@ export function checkAndRefreshChallenges(
     return { needsRefresh: false };
   }
 
-  console.log('🔄 Refreshing daily challenges...');
+  console.log('🔄 Refreshing daily challenges and resetting prestige points...');
+
+  // Store previous prestige points for logging
+  const previousPrestigePoints = gameState.prestigePoints;
 
   // Determine which challenge set should be active
   const activeSetNumber = getActiveChallengeSet(new Date(currentTime));
@@ -46,24 +82,41 @@ export function checkAndRefreshChallenges(
     clearedProgress[challenge.id] = 0;
   });
 
-  // Create updated game state
+  // Create updated game state with RESET PRESTIGE POINTS AND UPGRADES
   const updatedGameState: WallBreakerGameState = {
     ...gameState,
+    prestigePoints: 0, // 🔥 RESET PRESTIGE POINTS TO 0 DAILY
+    prestigeUpgrades: {}, // 🔥 RESET ALL PURCHASED UPGRADES DAILY
     dailyChallenges: {
       currentSet: activeSetNumber,
       challenges: freshChallenges,
       lastRefresh: currentTime,
     },
     challengeProgress: clearedProgress,
+    // Reset prestige effect tracking
+    durabilityImmunityLevelsRemaining: 0,
+    // Reset Time Warp state
+    timeWarpActive: false,
+    timeWarpUsedToday: false,
   };
+  
+  // Remove undefined fields to avoid Firebase errors
+  delete updatedGameState.timeWarpStartTime;
+  delete updatedGameState.timeWarpEndTime;
+  delete updatedGameState.timeWarpLastResetDate;
 
-  console.log(`✅ Challenges refreshed! New set: ${activeSetNumber} (${freshChallenges.length} challenges)`);
+  console.log(`✅ Daily refresh complete!`);
+  console.log(`📋 New challenge set: ${activeSetNumber} (${freshChallenges.length} challenges)`);
+  console.log(`💎 Prestige Points reset: ${previousPrestigePoints} → 0`);
+  console.log(`🔄 All prestige upgrades reset (daily temporary purchases)`);
   
   return {
     needsRefresh: true,
     updatedGameState,
     newChallenges: freshChallenges,
     oldChallenges: dailyChallenges.challenges,
+    prestigePointsReset: true,
+    previousPrestigePoints,
   };
 }
 
@@ -101,6 +154,7 @@ export function initializeChallenges(
 
   const initializedState = {
     ...gameState,
+    prestigePoints: 0, // Start with 0 prestige points (daily currency)
     dailyChallenges: {
       currentSet: activeSetNumber,
       challenges: freshChallenges,
@@ -195,10 +249,14 @@ export function refreshChallengesIfNeeded(
   if (!needsRefresh) {
     console.log('✅ No refresh needed, returning existing challenges');
     console.log(`📋 Current challenges: ${gameState.dailyChallenges.challenges.map(c => c.title).join(', ')}`);
+    console.log(`💎 Current daily PP: ${gameState.prestigePoints}`);
     return gameState;
   }
 
-  console.log('🔄 Refreshing challenges...');
+  console.log('🔄 Refreshing challenges and resetting prestige points...');
+
+  // Store previous prestige points for logging
+  const previousPrestigePoints = gameState.prestigePoints;
 
   // Get the active challenge set for current day
   const activeSetNumber = getActiveChallengeSet(new Date(currentTime));
@@ -222,16 +280,30 @@ export function refreshChallengesIfNeeded(
 
   const refreshedState: WallBreakerGameState = {
     ...gameState,
+    prestigePoints: 0, // 🔥 RESET PRESTIGE POINTS TO 0 DAILY
+    prestigeUpgrades: {}, // 🔥 RESET ALL PURCHASED UPGRADES DAILY
     dailyChallenges: {
       currentSet: activeSetNumber,
       challenges: activeChallenges.map(challenge => ({ ...challenge, completed: false })),
       lastRefresh: currentTime,
     },
     challengeProgress: {}, // Reset all progress when challenges refresh
+    // Reset prestige effect tracking
+    durabilityImmunityLevelsRemaining: 0,
+    // Reset Time Warp state
+    timeWarpActive: false,
+    timeWarpUsedToday: false,
   };
+  
+  // Remove undefined fields to avoid Firebase errors
+  delete refreshedState.timeWarpStartTime;
+  delete refreshedState.timeWarpEndTime;
+  delete refreshedState.timeWarpLastResetDate;
 
-  console.log('✅ Challenges refreshed successfully');
-  console.log(`🆕 New challenges: ${refreshedState.dailyChallenges.challenges.map(c => c.title).join(', ')}`);
+  console.log('✅ Daily refresh complete!');
+  console.log(`📋 New challenges: ${refreshedState.dailyChallenges.challenges.map(c => c.title).join(', ')}`);
+  console.log(`💎 Prestige Points reset: ${previousPrestigePoints} → 0`);
+  console.log(`🔄 All prestige upgrades reset (daily temporary purchases)`);
   
   return refreshedState;
 } 

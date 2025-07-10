@@ -8,29 +8,24 @@ import {
 } from '@expo-monorepo/firebase';
 import { refreshChallengesIfNeeded } from '../utils/challengeRefresh';
 
-interface UseWallBreakerGameStateResult {
+export interface UseWallBreakerGameStateResult {
   gameState: WallBreakerGameState | null;
   loading: boolean;
   setGameState: React.Dispatch<React.SetStateAction<WallBreakerGameState | null>>;
-  saveState: (stateToSave: WallBreakerGameState) => Promise<void>;
+  saveState: (state?: WallBreakerGameState) => Promise<void>;
 }
 
 export function useWallBreakerGameState(userId: string | null): UseWallBreakerGameStateResult {
   const [gameState, setGameState] = useState<WallBreakerGameState | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const saveState = useCallback(async (stateToSave: WallBreakerGameState) => {
-    if (!userId) {
-      console.warn("useWallBreakerGameState: Attempted to save state without a userId.");
-      return;
-    }
-    try {
+  const saveState = useCallback(async (state?: WallBreakerGameState) => {
+    if (!userId) return;
+    const stateToSave = state || gameState;
+    if (stateToSave) {
       await saveWallBreakerGameState(userId, stateToSave);
-    } catch (err) {
-      console.error('useWallBreakerGameState: ❌ Error saving state:', err);
-      Alert.alert('Save Error', 'Could not save Wall Breaker game progress.');
     }
-  }, [userId]);
+  }, [userId, gameState]);
 
   useEffect(() => {
     if (!userId) {
@@ -39,7 +34,6 @@ export function useWallBreakerGameState(userId: string | null): UseWallBreakerGa
       return;
     }
 
-    setLoading(true);
     // console.log('useWallBreakerGameState: Fetching game state for userId:', userId); // Can be noisy
 
     const load = async () => {
@@ -60,7 +54,7 @@ export function useWallBreakerGameState(userId: string | null): UseWallBreakerGa
           }
         }
         
-        // Refresh daily challenges if needed
+        // Refresh daily challenges if needed (and reset prestige points)
         console.log('🔄 About to refresh challenges if needed...');
         console.log('📊 Current state challenges count:', state.dailyChallenges.challenges.length);
         console.log('💎 Current prestige points:', state.prestigePoints);
@@ -68,6 +62,18 @@ export function useWallBreakerGameState(userId: string | null): UseWallBreakerGa
         const stateWithRefreshedChallenges = refreshChallengesIfNeeded(state);
         if (stateWithRefreshedChallenges !== state) {
           console.log('🔄 Daily challenges refreshed');
+          
+          // Check if prestige points were reset
+          if (state.prestigePoints > 0 && stateWithRefreshedChallenges.prestigePoints === 0) {
+            console.log(`💎 PRESTIGE POINTS RESET: ${state.prestigePoints} → 0 (daily refresh)`);
+            
+            // Show user notification about the reset
+            // Note: This would need to be passed to the game screen to show notifications
+            // For now, we'll just log it and the GameScreen can check for this
+            (stateWithRefreshedChallenges as any)._prestigePointsWereReset = true;
+            (stateWithRefreshedChallenges as any)._previousPrestigePoints = state.prestigePoints;
+          }
+          
           await saveWallBreakerGameState(userId, stateWithRefreshedChallenges);
           setGameState(stateWithRefreshedChallenges);
         } else {
@@ -77,12 +83,9 @@ export function useWallBreakerGameState(userId: string | null): UseWallBreakerGa
         
         // Additional logging for debugging
         console.log('✅ Game state loaded - challenges:', stateWithRefreshedChallenges.dailyChallenges.challenges.length, 'prestige points:', stateWithRefreshedChallenges.prestigePoints);
-        console.log('📋 Active challenges:', stateWithRefreshedChallenges.dailyChallenges.challenges.map(c => `${c.title} (${c.completed ? 'DONE' : 'PENDING'})`));
-        console.log('📈 Challenge progress:', stateWithRefreshedChallenges.challengeProgress);
-      } catch (err) {
-        console.error('useWallBreakerGameState: ❌ Error loading game state:', err);
-        Alert.alert('Load Error', 'Could not load Wall Breaker game state. Using default.');
-        setGameState(DEFAULT_WALLBREAKER_GAME_STATE); // DEFAULT_WALLBREAKER_GAME_STATE now has srp
+      } catch (error) {
+        console.error('Failed to load game state:', error);
+        setGameState(null);
       } finally {
         setLoading(false);
       }
@@ -108,10 +111,5 @@ export function useWallBreakerGameState(userId: string | null): UseWallBreakerGa
     };
   }, [gameState, userId, saveState]);
 
-  return {
-    gameState,
-    loading,
-    setGameState,
-    saveState,
-  };
+  return { gameState, loading, setGameState, saveState };
 }

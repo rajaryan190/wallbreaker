@@ -5,7 +5,15 @@ import { Text } from '@expo-monorepo/ui';
 import { Ionicons } from '@expo/vector-icons';
 import { AppNotification } from './AppNotification';
 import { Easing } from 'react-native-reanimated';
-import { Audio } from 'expo-av'; // <--- Import Audio
+// Conditionally import Audio only for mobile platforms
+let Audio: any = null;
+if (Platform.OS !== 'web') {
+  try {
+    Audio = require('expo-av').Audio;
+  } catch (error) {
+    console.warn('expo-av not available, notifications will be silent');
+  }
+}
 
 interface NotificationItemProps {
   notification: AppNotification;
@@ -14,17 +22,34 @@ interface NotificationItemProps {
 
 // --- Load the sound file (outside the component for efficiency) ---
 // Adjust the path if your sound file is named differently or in a different location.
-const notificationSoundObject = new Audio.Sound();
+let notificationSoundObject: any = null;
 let soundLoaded = false;
+
+// Initialize sound object only if Audio is available
+if (Audio && Audio.Sound) {
+  try {
+    notificationSoundObject = new Audio.Sound();
+  } catch (error) {
+    console.warn('Failed to create Audio.Sound object:', error.message);
+  }
+}
 
 const loadSound = async () => {
   if (soundLoaded) return;
+  
+  // Skip sound loading on web platform or if Audio is not available
+  if (Platform.OS === 'web' || !notificationSoundObject) {
+    console.log('Skipping notification sound loading (web platform or Audio not available)');
+    return;
+  }
+  
   try {
-    await notificationSoundObject.loadAsync(require('../../assets/sounds/notification_pop.mp3'));
+    await notificationSoundObject.loadAsync(require('../../../assets/sounds/notification_pop.mp3'));
     soundLoaded = true;
     console.log('Notification sound loaded successfully.');
   } catch (error) {
-    console.error('Failed to load notification sound:', error);
+    console.warn('Failed to load notification sound (non-critical):', error.message);
+    // Don't throw error, just continue without sound
   }
 };
 // Attempt to load the sound when the module loads
@@ -38,11 +63,16 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onDis
 
   // --- Function to play sound ---
   const playNotificationSound = async () => {
+    // Skip sound on web platform or if Audio is not available
+    if (Platform.OS === 'web' || !notificationSoundObject) {
+      return;
+    }
+    
     if (!soundLoaded) {
       console.warn('Notification sound not loaded, attempting to load now...');
       await loadSound(); // Try loading again if it failed initially
       if (!soundLoaded) {
-        console.error('Still unable to play notification sound.');
+        console.warn('Still unable to play notification sound (non-critical).');
         return;
       }
     }
@@ -52,7 +82,7 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onDis
       // await notificationSoundObject.stopAsync();
       // await notificationSoundObject.playAsync();
     } catch (error) {
-      console.error('Error playing notification sound:', error);
+      console.warn('Error playing notification sound (non-critical):', error.message);
     }
   };
   // --- End Sound Play Function ---
