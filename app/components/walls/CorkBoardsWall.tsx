@@ -1,5 +1,4 @@
-// apps/wallBreaker/app/components/walls/CorkBoardsWall.tsx
-import React, { useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { View, StyleSheet, Image } from 'react-native';
 import Animated, {
   useSharedValue,
@@ -8,7 +7,7 @@ import Animated, {
   Easing,
   runOnJS,
 } from 'react-native-reanimated';
-
+import { Audio } from 'expo-av';
 
 import L41 from '../../assets/Walls/Lvl4/1.png';
 import L42 from '../../assets/Walls/Lvl4/2.png';
@@ -16,6 +15,7 @@ import L43 from '../../assets/Walls/Lvl4/3.png';
 import L44 from '../../assets/Walls/Lvl4/4.png';
 import L45 from '../../assets/Walls/Lvl4/5.png';
 
+const corkHitSoundFile = require('../../assets/Walls/Lvl4/cork.wav');
 
 const wallImages = [L41, L42, L43, L44, L45];
 
@@ -27,7 +27,6 @@ interface WallProps {
   wallKey: string;
 }
 
-
 const WALL_WIDTH = 500;
 const WALL_HEIGHT = 285;
 export const CorkBoardsWall: React.FC<WallProps> = ({
@@ -38,18 +37,59 @@ export const CorkBoardsWall: React.FC<WallProps> = ({
   wallKey,
 }) => {
   const wallOverallOpacity = useSharedValue(1);
+  const sound = useRef<Audio.Sound | null>(null);
+  const isInitialMount = useRef(true);
 
+  const [isSoundLoaded, setIsSoundLoaded] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadSound = async () => {
+      try {
+        await Audio.setAudioModeAsync({
+          playsInSilentModeIOS: true,
+        });
+        const { sound: soundObject } = await Audio.Sound.createAsync(
+          corkHitSoundFile
+        );
+        sound.current = soundObject;
+        if (isMounted) {
+          setIsSoundLoaded(true);
+        }
+      } catch (error) {
+        console.error('Error loading sound: ', error);
+      }
+    };
+
+    loadSound();
+    return () => {
+      isMounted = false;
+      if (sound.current) {
+        sound.current.unloadAsync();
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (isInitialMount.current) {
+      isInitialMount.current = false;
+      return;
+    }
+
+    if (isSoundLoaded && sound.current && currentHp > 0 && !isDestroying) {
+      sound.current.replayAsync();
+    }
+  }, [currentHp, isSoundLoaded, isDestroying]);
 
   const selectedImage = useMemo(() => {
-    if (maxHp <= 0) {
+    if (maxHp <= 0 || currentHp <= 0) {
       return wallImages[wallImages.length - 1];
     }
 
     const hpFraction = currentHp / maxHp;
-
     const index = Math.floor((1 - hpFraction) * wallImages.length);
 
- 
     const clampedIndex = Math.min(index, wallImages.length - 1);
 
     return wallImages[clampedIndex];

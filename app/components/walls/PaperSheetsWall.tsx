@@ -1,5 +1,4 @@
-
-import React, { useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { View, StyleSheet, Image } from 'react-native';
 import Animated, {
   useSharedValue,
@@ -8,15 +7,17 @@ import Animated, {
   Easing,
   runOnJS,
 } from 'react-native-reanimated';
+import { Audio } from 'expo-av';
 
 import L11 from '../../assets/Walls/Lvl1/1.png';
 import L12 from '../../assets/Walls/Lvl1/2.png';
 import L13 from '../../assets/Walls/Lvl1/3.png';
 import L14 from '../../assets/Walls/Lvl1/4.png';
 import L15 from '../../assets/Walls/Lvl1/5.png';
-import L16 from '../../assets/Walls/Lvl1/6.png'; 
+import L16 from '../../assets/Walls/Lvl1/6.png';
+const paperHitSoundFile = require('../../assets/Walls/Lvl1/Paper.wav');
 
-const wallImages = [L11, L12, L13, L14, L15, L16];
+const wallImages = [L11, L11, L12, L13, L14, L15, L16]; 
 
 interface WallProps {
   currentHp: number;
@@ -36,21 +37,65 @@ export const PaperSheetsWall: React.FC<WallProps> = ({
   onDestructionComplete,
   wallKey,
 }) => {
-
   const wallOverallOpacity = useSharedValue(1);
+  const sound = useRef<Audio.Sound | null>(null);
+  const isInitialMount = useRef(true);
+  
+  const [isSoundLoaded, setIsSoundLoaded] = useState(false);
 
+  useEffect(() => {
+    let isMounted = true; 
 
-  const selectedImage = useMemo(() => {
-    if (maxHp <= 0) {
-      return wallImages[wallImages.length - 1];
+    const loadSound = async () => {
+      try {
+        await Audio.setAudioModeAsync({
+          playsInSilentModeIOS: true,
+        });
+        const { sound: soundObject } = await Audio.Sound.createAsync(
+          paperHitSoundFile
+        );
+        sound.current = soundObject;
+        if (isMounted) {
+          setIsSoundLoaded(true);
+        }
+      } catch (error) {
+        console.error('Error loading sound: ', error);
+      }
+    };
+
+    loadSound();
+    return () => {
+      isMounted = false;
+      if (sound.current) {
+        sound.current.unloadAsync();
+      }
+    };
+  }, []); 
+
+  useEffect(() => {
+    if (isInitialMount.current) {
+      isInitialMount.current = false;
+      return;
     }
 
-    const hpFraction = currentHp / maxHp;
+    
+    if (isSoundLoaded && sound.current && currentHp > 0 && !isDestroying) {
+      sound.current.replayAsync();
+    }
+  }, [currentHp, isSoundLoaded, isDestroying]);
 
-    const index = Math.floor((1 - hpFraction) * wallImages.length);
+  const selectedImage = useMemo(() => {
+    if (maxHp <= 0 || currentHp <= 0) {
+      return wallImages[wallImages.length - 1];
+    }
+    const damageSteps = wallImages.length - 1; 
+    const hpPerStep = maxHp / damageSteps;
+    
+    const damageDealt = maxHp - currentHp;
+    const index = Math.floor(damageDealt / hpPerStep);
 
-    const clampedIndex = Math.min(index, wallImages.length - 1);
-
+    const clampedIndex = Math.min(Math.max(index, 0), wallImages.length - 1);
+    
     return wallImages[clampedIndex];
   }, [currentHp, maxHp]);
 
@@ -64,7 +109,7 @@ export const PaperSheetsWall: React.FC<WallProps> = ({
 
   useEffect(() => {
     if (isDestroying) {
-      const destructionDuration = 500; 
+      const destructionDuration = 500;
       wallOverallOpacity.value = withTiming(
         0,
         { duration: destructionDuration, easing: Easing.in(Easing.ease) },
@@ -83,7 +128,7 @@ export const PaperSheetsWall: React.FC<WallProps> = ({
         <Image
           source={selectedImage}
           style={styles.wallImage}
-          resizeMode="contain" 
+          resizeMode="contain"
         />
       </Animated.View>
     </View>
