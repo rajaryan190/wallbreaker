@@ -7,13 +7,12 @@ import { AppNotification } from './AppNotification';
 import { Easing } from 'react-native-reanimated';
 // Conditionally import Audio only for mobile platforms
 let Audio: any = null;
-if (Platform.OS !== 'web') {
-  try {
-    Audio = require('expo-av').Audio;
-  } catch (error) {
-    console.warn('expo-av not available, notifications will be silent');
-  }
+try {
+  Audio = require('expo-av').Audio;
+} catch (error) {
+  console.warn('expo-av not available, notifications will be silent');
 }
+
 
 interface NotificationItemProps {
   notification: AppNotification;
@@ -38,10 +37,10 @@ const loadSound = async () => {
   if (soundLoaded) return;
   
   // Skip sound loading on web platform or if Audio is not available
-  if (Platform.OS === 'web' || !notificationSoundObject) {
-    console.log('Skipping notification sound loading (web platform or Audio not available)');
-    return;
-  }
+if (!notificationSoundObject) {
+  console.log('Skipping notification sound loading (Audio object not available)');
+  return;
+}
   
   try {
     await notificationSoundObject.loadAsync(require('../../../assets/sounds/notification_pop.mp3'));
@@ -64,9 +63,9 @@ const NotificationItem: React.FC<NotificationItemProps> = ({ notification, onDis
   // --- Function to play sound ---
   const playNotificationSound = async () => {
     // Skip sound on web platform or if Audio is not available
-    if (Platform.OS === 'web' || !notificationSoundObject) {
-      return;
-    }
+   if (!notificationSoundObject) {
+  return;
+}
     
     if (!soundLoaded) {
       console.warn('Notification sound not loaded, attempting to load now...');
